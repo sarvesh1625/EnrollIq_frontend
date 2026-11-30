@@ -40,6 +40,7 @@ import Timetable from './pages/Timetable'
 import PayPage from './pages/PayPage'
 import AuditLog from './pages/AuditLog'
 import ExamDuties from './pages/ExamDuties'
+import AIAssistant from './pages/AIAssistant'
 
 
 function PrivateRoute({ children }) {
@@ -104,7 +105,8 @@ export default function App() {
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
         <Route path="/kit" element={<SchoolKit />} />
         <Route path="/audit-log" element={<AuditLog />} />
-        <Route path="/exam-duties" element={<ExamDuties />} />.
+        <Route path="/exam-duties" element={<ExamDuties />} />
+        <Route path="/assistant" element={<PrivateRoute><AIAssistant /></PrivateRoute>} />
       </Routes>
     </BrowserRouter>
   )

@@ -15,34 +15,50 @@ function Chatbot({ school }) {
   const [loading,  setLoading]  = useState(false)
   const [leadCaptured, setLeadCaptured] = useState(false)
   const bottomRef = useRef(null)
+  // One id per visitor + school so the assistant remembers the conversation (survives page refresh)
+  const sessionRef = useRef(null)
+  if (!sessionRef.current) {
+    const key = `eiq_chat_${school.id}`
+    let id = null
+    try { id = sessionStorage.getItem(key) } catch { /* private mode */ }
+    if (!id) {
+      id = 'w' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36)
+      try { sessionStorage.setItem(key, id) } catch { /* ignore */ }
+    }
+    sessionRef.current = id
+  }
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior:'smooth' })
-  }, [messages, open])
+  }, [messages, open, loading])
 
-  const sendMessage = async () => {
-    if (!input.trim() || loading) return
-    const userMsg = input.trim()
+  // Takes the text directly (quick-reply buttons used to send stale input state)
+  const send = async (text) => {
+    const userMsg = (text ?? input).trim().slice(0, 500)
+    if (!userMsg || loading) return
     setInput('')
-    const newHistory = [...messages, { role:'user', content: userMsg }]
-    setMessages(newHistory)
+    setMessages(prev => [...prev, { role:'user', content: userMsg }])
     setLoading(true)
 
     try {
       const res = await api.post('/discovery/chatbot', {
-        school_id: school.id,
-        message:   userMsg,
-        history:   messages.slice(-6).map(m => ({ role:m.role, content:m.content })),
+        school_id:  school.id,
+        message:    userMsg,
+        session_id: sessionRef.current,
+        history:    messages.slice(-6).map(m => ({ role:m.role, content:m.content })),
       })
       setMessages(prev => [...prev, { role:'assistant', content: res.data.reply }])
       if (res.data.has_lead_data && !leadCaptured) {
         setLeadCaptured(true)
-        setTimeout(() => {
-          setMessages(prev => [...prev, {
-            role:'assistant',
-            content:`Thank you! 📝 Our admissions team will reach out to you shortly. In the meantime, would you like to **schedule a campus visit** to see ${school.name} in person?`
-          }])
-        }, 1000)
+        // The AI assistant already confirms the enquiry itself; only the basic (non-AI) reply needs this follow-up
+        if (!res.data.ai) {
+          setTimeout(() => {
+            setMessages(prev => [...prev, {
+              role:'assistant',
+              content:`Thank you! 📝 Our admissions team will reach out to you shortly. In the meantime, would you like to **schedule a campus visit** to see ${school.name} in person?`
+            }])
+          }, 1000)
+        }
       }
     } catch {
       setMessages(prev => [...prev, {
@@ -51,10 +67,13 @@ function Chatbot({ school }) {
       }])
     } finally { setLoading(false) }
   }
+  const sendMessage = () => send()
 
-  const formatMsg = (text) => {
-    return text.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br/>')
-  }
+  // Escape first, THEN apply **bold** and line breaks — AI text must never be rendered as raw HTML
+  const formatMsg = (text) => String(text ?? '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+    .replace(/\n/g, '<br/>')
 
   return (
     <>
@@ -119,8 +138,8 @@ function Chatbot({ school }) {
             {/* Quick replies */}
             <div style={{ padding:'8px 12px', display:'flex', gap:6, flexWrap:'wrap',
               borderTop:'1px solid #f3f4f6' }}>
-              {['What are the fees?','Admission process?','Book campus visit'].map(q => (
-                <button key={q} onClick={() => { setInput(q); setTimeout(()=>sendMessage(),50) }}
+              {['What are the fees?','Admission process?','Book campus visit','నాకు వివరాలు కావాలి','फीस कितनी है?'].map(q => (
+                <button key={q} onClick={() => send(q)} disabled={loading}
                   style={{ fontSize:11, padding:'4px 10px', borderRadius:20, border:'1px solid #e5e7eb',
                     background:'white', color:'#374151', cursor:'pointer', whiteSpace:'nowrap' }}>
                   {q}
@@ -132,7 +151,7 @@ function Chatbot({ school }) {
             <div style={{ padding:'10px 12px', borderTop:'1px solid #f3f4f6', display:'flex', gap:8 }}>
               <input value={input} onChange={e=>setInput(e.target.value)}
                 onKeyDown={e=>e.key==='Enter'&&sendMessage()}
-                placeholder="Ask about fees, admission..."
+                placeholder="Ask about fees, admission… (తెలుగు / हिंदी ok)" maxLength={500}
                 style={{ flex:1, minWidth:0, border:'1.5px solid #e5e7eb', borderRadius:10, padding:'9px 12px',
                   fontSize:13, outline:'none' }} />
               <button onClick={sendMessage} disabled={loading || !input.trim()}
