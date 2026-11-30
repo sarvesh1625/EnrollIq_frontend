@@ -102,32 +102,64 @@ function AddBusModal({ initial, onClose, onSaved }) {
 
 function AddDriverModal({ initial, buses, onClose, onSaved }) {
   const isEdit = !!initial
-  const [form, setForm] = useState(initial ? { name:initial.name||'', phone:initial.phone||'', license_no:initial.license_no||'', bus_id:initial.bus_id||'' } : { name:'', phone:'', license_no:'', bus_id:'' })
+  const [form, setForm] = useState(initial
+    ? { name:initial.name||'', role:initial.role||'driver', phone:initial.phone||'', username:initial.username||'', password:'', license_no:initial.license_no||'', bus_id:initial.bus_id||'', status:initial.status||'Active' }
+    : { name:'', role:'driver', phone:'', username:'', password:'', license_no:'', bus_id:'', status:'Active' })
   const [saving, setSaving] = useState(false)
   const [error,  setError]  = useState('')
+  const [showPw, setShowPw] = useState(false)
   const set = f => e => setForm(p => ({ ...p, [f]: e.target.value }))
 
   const handleSubmit = async e => {
     e.preventDefault(); setSaving(true); setError('')
+    if (!form.phone && !form.username) { setError('Give a mobile number or a username — the person logs in with it'); setSaving(false); return }
+    if (!isEdit && form.password.length < 6) { setError('Set a password of at least 6 characters'); setSaving(false); return }
+    if (isEdit && form.password && form.password.length < 6) { setError('New password must be at least 6 characters'); setSaving(false); return }
     try {
-      await tApi.createDriver({ ...form, bus_id: form.bus_id ? parseInt(form.bus_id) : null })
-      onSaved('Driver added successfully!')
+      const body = { ...form, bus_id: form.bus_id ? parseInt(form.bus_id) : null }
+      if (!body.password) delete body.password
+      if (isEdit) { await tApi.updateDriver(initial.id, body); onSaved('Updated successfully!') }
+      else        { await tApi.createDriver(body);             onSaved(`${form.role === 'attendant' ? 'Attendant' : 'Driver'} added — they can log in to the Enroll Route app now.`) }
     }
-    catch (err) { setError(err.response?.data?.message || 'Failed to save driver') }
+    catch (err) { setError(err.response?.data?.message || 'Failed to save') }
     finally { setSaving(false) }
   }
 
   return (
-    <Modal title={isEdit ? "👤 Edit Driver" : "👤 Add New Driver"} onClose={onClose}>
+    <Modal title={isEdit ? "👤 Edit Driver / Attendant" : "👤 Add Driver / Attendant"} onClose={onClose}>
       {error && <div className="bg-red-50 text-red-600 text-sm px-4 py-3 rounded-lg mb-4">{error}</div>}
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         <div>
-          <label className="label">Driver name *</label>
-          <input className="input" value={form.name} onChange={set('name')} placeholder="Full name" required />
+          <label className="label">Role *</label>
+          <div className="flex gap-2">
+            {[['driver','🚌 Driver'],['attendant','🧑‍🤝‍🧑 Attendant']].map(([k,l]) => (
+              <button key={k} type="button" onClick={() => setForm(p => ({ ...p, role:k }))}
+                className={'flex-1 py-2.5 rounded-lg text-sm font-medium border transition-all ' + (form.role === k ? 'bg-ink text-white border-ink' : 'border-gray-200 text-gray-500 hover:bg-cream')}>{l}</button>
+            ))}
+          </div>
+          <p className="text-xs text-gray-400 mt-1">{form.role === 'driver' ? 'Starts/ends trips and shares the bus GPS.' : 'Scans students, verifies guardians and marks attendance.'}</p>
         </div>
         <div>
-          <label className="label">Phone number</label>
-          <input className="input" value={form.phone} onChange={set('phone')} placeholder="10-digit mobile" maxLength={10} />
+          <label className="label">Full name *</label>
+          <input className="input" value={form.name} onChange={set('name')} placeholder="Full name" required />
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="label">Mobile number</label>
+            <input className="input" value={form.phone} onChange={e => setForm(p => ({ ...p, phone: e.target.value.replace(/\D/g,'').slice(0,10) }))} placeholder="10-digit mobile" inputMode="numeric" />
+          </div>
+          <div>
+            <label className="label">Username</label>
+            <input className="input" value={form.username} onChange={e => setForm(p => ({ ...p, username: e.target.value.toLowerCase().replace(/[^a-z0-9._-]/g,'') }))} placeholder="e.g. raju.k" />
+          </div>
+        </div>
+        <div>
+          <label className="label">{isEdit ? 'New password (leave blank to keep the current one)' : 'Password *'}</label>
+          <div className="flex gap-2">
+            <input className="input flex-1" type={showPw ? 'text' : 'password'} value={form.password} onChange={set('password')} placeholder={isEdit ? 'Only fill to reset' : 'At least 6 characters'} autoComplete="new-password" />
+            <button type="button" className="btn-ghost text-xs" onClick={() => setShowPw(v => !v)}>{showPw ? 'Hide' : 'Show'}</button>
+          </div>
+          <p className="text-xs text-gray-400 mt-1">They log in to the app with their mobile number <b>or</b> username plus this password. Share it with them directly. Resetting also unlocks a locked account.</p>
         </div>
         <div>
           <label className="label">License number</label>
@@ -140,9 +172,18 @@ function AddDriverModal({ initial, buses, onClose, onSaved }) {
             {buses.map(b => <option key={b.id} value={b.id}>{b.bus_number} — {b.plate_number}</option>)}
           </select>
         </div>
+        {isEdit && (
+          <div>
+            <label className="label">Account status</label>
+            <select className="input" value={form.status} onChange={set('status')}>
+              <option value="Active">Active (can log in)</option>
+              <option value="Inactive">Inactive (login blocked)</option>
+            </select>
+          </div>
+        )}
         <div className="flex gap-3 pt-2">
           <button type="submit" disabled={saving} className="btn-primary flex-1 justify-center disabled:opacity-60">
-            {saving ? 'Saving...' : isEdit ? 'Update Driver' : 'Add Driver'}
+            {saving ? 'Saving...' : isEdit ? 'Update' : 'Add'}
           </button>
           <button type="button" onClick={onClose} className="btn-ghost">Cancel</button>
         </div>
@@ -161,8 +202,9 @@ function AddRouteModal({ initial, buses, drivers, onClose, onSaved }) {
   const handleSubmit = async e => {
     e.preventDefault(); setSaving(true); setError('')
     try {
-      await tApi.createRoute({ ...form, bus_id: form.bus_id ? parseInt(form.bus_id) : null, driver_id: form.driver_id ? parseInt(form.driver_id) : null })
-      onSaved('Route created successfully!')
+      const body = { ...form, bus_id: form.bus_id ? parseInt(form.bus_id) : null, driver_id: form.driver_id ? parseInt(form.driver_id) : null }
+      if (isEdit) { await tApi.updateRoute(initial.id, body); onSaved('Route updated successfully!') }
+      else        { await tApi.createRoute(body);             onSaved('Route created successfully!') }
     }
     catch (err) { setError(err.response?.data?.message || 'Failed to save route') }
     finally { setSaving(false) }
@@ -670,11 +712,19 @@ loadEnrolled()
                       </div>
                       <div>
                         <p className="font-semibold text-ink text-sm">{driver.name}</p>
+                        <span className={'text-xs font-medium px-2 py-0.5 rounded-full ' + (driver.role === 'attendant' ? 'bg-amber-50 text-amber-700' : 'bg-blue-50 text-blue-600')}>{driver.role === 'attendant' ? 'Attendant' : 'Driver'}</span>
+                        {driver.status === 'Inactive' && <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-red-50 text-red-500 ml-1">Inactive</span>}
                       </div>
                     </div>
                     <div className="flex flex-col gap-1.5 text-xs text-gray-500">
                       <div className="flex justify-between">
                         <span>Phone</span><a href={`tel:${driver.phone}`} className="font-medium text-brand-600">{driver.phone || '—'}</a>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>Username</span><span className="font-medium text-ink">{driver.username || '—'}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>App login</span><span className={'font-medium ' + (driver.has_password ? 'text-green-600' : 'text-red-500')}>{driver.has_password ? 'Password set' : 'No password — edit to set'}</span>
                       </div>
                       <div className="flex justify-between">
                         <span>License</span><span className="font-medium text-ink">{driver.license_no || '—'}</span>
