@@ -68,6 +68,7 @@ const NAV = [
 { to:'/academic', icon:'🎓', label:'Academic Year' },
 { to:'/audit-log', icon:'🧾', label:'Audit log' },
 { to:'/exam-duties', icon:'📋', label:'Exam duties' },
+{ to:'/safety-alerts', icon:'🚨', label:'Safety Alerts' },
 ]
 
 export default function Sidebar({ onClose, mobile }) {

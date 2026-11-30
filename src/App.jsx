@@ -41,6 +41,7 @@ import PayPage from './pages/PayPage'
 import AuditLog from './pages/AuditLog'
 import ExamDuties from './pages/ExamDuties'
 import AIAssistant from './pages/AIAssistant'
+import SafetyAlerts from './pages/SafetyAlerts'
 
 
 function PrivateRoute({ children }) {
@@ -107,6 +108,7 @@ export default function App() {
         <Route path="/audit-log" element={<AuditLog />} />
         <Route path="/exam-duties" element={<ExamDuties />} />
         <Route path="/assistant" element={<PrivateRoute><AIAssistant /></PrivateRoute>} />
+        <Route path="/safety-alerts" element={<PrivateRoute><SafetyAlerts /></PrivateRoute>} />
       </Routes>
     </BrowserRouter>
   )
