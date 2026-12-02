@@ -8,8 +8,8 @@ import { SchoolLogo, useSchoolBrand } from './SchoolBrand'
 const ROLE_ALLOWED = {
   chairman:          null,
   admin:             null,
-  staff:             ['/leads','/students','/attendance','/exams','/communication'],
-  teacher:           ['/students','/attendance','/exams'],
+  staff:             ['/leads','/students','/attendance','/exams','/communication','/parent-messages'],
+  teacher:           ['/students','/attendance','/exams','/parent-messages'],
   accountant:        ['/fees','/payment-settings','/analytics'],
   receptionist:      ['/leads','/admissions'],
   transport_manager: ['/transport'],
@@ -69,6 +69,9 @@ const NAV = [
 { to:'/audit-log', icon:'🧾', label:'Audit log' },
 { to:'/exam-duties', icon:'📋', label:'Exam duties' },
 { to:'/safety-alerts', icon:'🚨', label:'Safety Alerts' },
+  { to:'/parent-logins', icon:'🔑', label:'Parent Logins' },
+  { to:'/school-calendar', icon:'📅', label:'School Calendar' },
+  { to:'/parent-messages', icon:'💬', label:'Parent Messages' },
 ]
 
 export default function Sidebar({ onClose, mobile }) {

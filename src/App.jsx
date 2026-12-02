@@ -42,6 +42,9 @@ import AuditLog from './pages/AuditLog'
 import ExamDuties from './pages/ExamDuties'
 import AIAssistant from './pages/AIAssistant'
 import SafetyAlerts from './pages/SafetyAlerts'
+import ParentAccess from './pages/ParentAccess'
+import SchoolCalendar from './pages/SchoolCalendar'
+import ParentMessages from './pages/ParentMessages'
 
 
 function PrivateRoute({ children }) {
@@ -109,6 +112,9 @@ export default function App() {
         <Route path="/exam-duties" element={<ExamDuties />} />
         <Route path="/assistant" element={<PrivateRoute><AIAssistant /></PrivateRoute>} />
         <Route path="/safety-alerts" element={<PrivateRoute><SafetyAlerts /></PrivateRoute>} />
+        <Route path="/parent-logins" element={<PrivateRoute><ParentAccess /></PrivateRoute>} />
+        <Route path="/school-calendar" element={<PrivateRoute><SchoolCalendar /></PrivateRoute>} />
+        <Route path="/parent-messages" element={<PrivateRoute><ParentMessages /></PrivateRoute>} />
       </Routes>
     </BrowserRouter>
   )
