@@ -204,6 +204,7 @@ function EnquiryModal({ school, onClose }) {
   const [stage, setStage] = useState('form')    // 'form' | 'otp'
   const [otp, setOtp] = useState('')
   const [wait, setWait] = useState(0)
+  const [verifiedTok, setVerifiedTok] = useState('')   // keeps a verified token if saving fails
   useEffect(() => {
     api.get('/discovery/otp-config').then(r => setCfg(r.data || { enabled:false })).catch(() => setCfg({ enabled:false }))
   }, [])
@@ -237,12 +238,16 @@ function EnquiryModal({ school, onClose }) {
   }
   const verifyAndSave = async e => {
     e.preventDefault(); setError('')
-    if (!/^\d{4,8}$/.test(otp)) return setError('Enter the OTP you received')
+    if (!verifiedTok && !/^\d{4,8}$/.test(otp)) return setError('Enter the OTP you received')
     setLoading(true)
     try {
-      const data = await new Promise((resolve, reject) => window.verifyOtp(otp, d => resolve(d), er => reject(new Error(otpErr(er, 'Wrong or expired OTP')))))
-      const tk = tokenOf(data)
-      if (!tk) throw new Error('Verification failed. Please try again.')
+      let tk = verifiedTok
+      if (!tk) {
+        const data = await new Promise((resolve, reject) => window.verifyOtp(otp, d => resolve(d), er => reject(new Error(otpErr(er, 'Wrong or expired OTP')))))
+        tk = tokenOf(data)
+        if (!tk) throw new Error('Verification failed. Please try again.')
+        setVerifiedTok(tk)
+      }
       await saveEnquiry(tk)
     } catch (err) { setError(err.response?.data?.message || err.message || 'Failed. Try again.') }
     finally { setLoading(false) }
@@ -250,7 +255,7 @@ function EnquiryModal({ school, onClose }) {
   const resend = async () => {
     if (wait > 0) return
     setError(''); setLoading(true)
-    try { await new Promise((resolve, reject) => window.retryOtp(null, () => resolve(), er => reject(new Error(otpErr(er, 'Could not resend the OTP'))))); setWait(30) }
+    try { await new Promise((resolve, reject) => window.retryOtp('11', () => { setVerifiedTok(''); resolve() }, er => reject(new Error(otpErr(er, 'Could not resend the OTP'))))); setWait(30) }
     catch (err) { setError(err.message) } finally { setLoading(false) }
   }
 
