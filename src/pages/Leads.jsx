@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import Layout from '../components/Layout'
 import AIScoreBadge from '../components/AIScoreBadge'
+import LeadPeriodCards from '../components/LeadPeriodCards'
 import { getLeads, getCounsellors, assignLead } from '../api/leads'
 import { useAuth } from '../context/AuthContext'
 
@@ -17,7 +18,8 @@ const STATUS_STYLE = {
 }
 
 function timeAgo(iso) {
-  const d = (Date.now() - new Date(iso)) / 1000
+  const d = Math.max(0, (Date.now() - new Date(iso)) / 1000)
+  if (d < 60)    return 'now'
   if (d < 3600)  return `${Math.floor(d/60)}m`
   if (d < 86400) return `${Math.floor(d/3600)}h`
   return `${Math.floor(d/86400)}d`
@@ -83,6 +85,8 @@ export default function Leads() {
           </div>
           <button className="btn-primary" onClick={() => navigate('/leads/new')}>+ Add lead</button>
         </div>
+
+        <LeadPeriodCards />
 
         {error && (
           <div style={{ background:'var(--c-amber-lt)', color:'var(--c-amber)', fontSize:13, padding:'10px 14px', borderRadius:10, marginBottom:16 }}>

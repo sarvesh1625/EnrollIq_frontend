@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import Layout from '../components/Layout'
 import { getAnalyticsOverview } from '../api/analytics'
+import LeadPeriodCards from '../components/LeadPeriodCards'
 
 const MOCK = {
   kpis: { total_leads: 284, admissions: 52, conversion_rate: 18, revenue_driven: 7800000 },
@@ -94,6 +95,8 @@ export default function Analytics() {
             ))}
           </div></div>
         </div>
+
+        <LeadPeriodCards />
 
         <div className="grid grid-cols-4 gap-4 mb-8 g-4">
           {[
