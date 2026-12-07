@@ -173,17 +173,22 @@ function loadOtpWidget(cfg) {
   widgetPromise = new Promise((resolve, reject) => {
     const urls = ['https://verify.msg91.com/otp-provider.js', 'https://verify.phone91.com/otp-provider.js']
     let i = 0
-    const configuration = { widgetId: cfg.widgetId, tokenAuth: cfg.tokenAuth, exposeMethods: true }
+    let failure = ''
+    const configuration = {
+      widgetId: cfg.widgetId, tokenAuth: cfg.tokenAuth, exposeMethods: true,
+      success: () => {},
+      failure: (e) => { failure = otpErr(e, '') || (e && JSON.stringify(e)) || 'rejected' },
+    }
     const attempt = () => {
       const sc = document.createElement('script'); sc.src = urls[i]; sc.async = true
       sc.onload = () => {
         if (typeof window.initSendOTP === 'function') window.initSendOTP(configuration)
         let n = 0; const t = setInterval(() => {            // the methods appear a moment after init
           if (window.sendOtp && window.verifyOtp) { clearInterval(t); resolve() }
-          else if (++n > 40) { clearInterval(t); widgetPromise = null; reject(new Error('timeout')) }
+          else if (failure || ++n > 80) { clearInterval(t); widgetPromise = null; reject(new Error(failure ? 'OTP service error: ' + failure : 'The OTP service did not respond. Please check your internet connection and try again.')) }
         }, 150)
       }
-      sc.onerror = () => { if (++i < urls.length) attempt(); else { widgetPromise = null; reject(new Error('load')) } }
+      sc.onerror = () => { if (++i < urls.length) attempt(); else { widgetPromise = null; reject(new Error('Could not load the OTP service. Please disable ad-blockers and try again.')) } }
       document.head.appendChild(sc)
     }
     attempt()
