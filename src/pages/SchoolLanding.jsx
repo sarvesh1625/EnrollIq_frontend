@@ -15,50 +15,34 @@ function Chatbot({ school }) {
   const [loading,  setLoading]  = useState(false)
   const [leadCaptured, setLeadCaptured] = useState(false)
   const bottomRef = useRef(null)
-  // One id per visitor + school so the assistant remembers the conversation (survives page refresh)
-  const sessionRef = useRef(null)
-  if (!sessionRef.current) {
-    const key = `eiq_chat_${school.id}`
-    let id = null
-    try { id = sessionStorage.getItem(key) } catch { /* private mode */ }
-    if (!id) {
-      id = 'w' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36)
-      try { sessionStorage.setItem(key, id) } catch { /* ignore */ }
-    }
-    sessionRef.current = id
-  }
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior:'smooth' })
-  }, [messages, open, loading])
+  }, [messages, open])
 
-  // Takes the text directly (quick-reply buttons used to send stale input state)
-  const send = async (text) => {
-    const userMsg = (text ?? input).trim().slice(0, 500)
-    if (!userMsg || loading) return
+  const sendMessage = async () => {
+    if (!input.trim() || loading) return
+    const userMsg = input.trim()
     setInput('')
-    setMessages(prev => [...prev, { role:'user', content: userMsg }])
+    const newHistory = [...messages, { role:'user', content: userMsg }]
+    setMessages(newHistory)
     setLoading(true)
 
     try {
       const res = await api.post('/discovery/chatbot', {
-        school_id:  school.id,
-        message:    userMsg,
-        session_id: sessionRef.current,
-        history:    messages.slice(-6).map(m => ({ role:m.role, content:m.content })),
+        school_id: school.id,
+        message:   userMsg,
+        history:   messages.slice(-6).map(m => ({ role:m.role, content:m.content })),
       })
       setMessages(prev => [...prev, { role:'assistant', content: res.data.reply }])
       if (res.data.has_lead_data && !leadCaptured) {
         setLeadCaptured(true)
-        // The AI assistant already confirms the enquiry itself; only the basic (non-AI) reply needs this follow-up
-        if (!res.data.ai) {
-          setTimeout(() => {
-            setMessages(prev => [...prev, {
-              role:'assistant',
-              content:`Thank you! 📝 Our admissions team will reach out to you shortly. In the meantime, would you like to **schedule a campus visit** to see ${school.name} in person?`
-            }])
-          }, 1000)
-        }
+        setTimeout(() => {
+          setMessages(prev => [...prev, {
+            role:'assistant',
+            content:`Thank you! 📝 Our admissions team will reach out to you shortly. In the meantime, would you like to **schedule a campus visit** to see ${school.name} in person?`
+          }])
+        }, 1000)
       }
     } catch {
       setMessages(prev => [...prev, {
@@ -67,13 +51,10 @@ function Chatbot({ school }) {
       }])
     } finally { setLoading(false) }
   }
-  const sendMessage = () => send()
 
-  // Escape first, THEN apply **bold** and line breaks — AI text must never be rendered as raw HTML
-  const formatMsg = (text) => String(text ?? '')
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
-    .replace(/\n/g, '<br/>')
+  const formatMsg = (text) => {
+    return text.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br/>')
+  }
 
   return (
     <>
@@ -138,8 +119,8 @@ function Chatbot({ school }) {
             {/* Quick replies */}
             <div style={{ padding:'8px 12px', display:'flex', gap:6, flexWrap:'wrap',
               borderTop:'1px solid #f3f4f6' }}>
-              {['What are the fees?','Admission process?','Book campus visit','నాకు వివరాలు కావాలి','फीस कितनी है?'].map(q => (
-                <button key={q} onClick={() => send(q)} disabled={loading}
+              {['What are the fees?','Admission process?','Book campus visit'].map(q => (
+                <button key={q} onClick={() => { setInput(q); setTimeout(()=>sendMessage(),50) }}
                   style={{ fontSize:11, padding:'4px 10px', borderRadius:20, border:'1px solid #e5e7eb',
                     background:'white', color:'#374151', cursor:'pointer', whiteSpace:'nowrap' }}>
                   {q}
@@ -151,7 +132,7 @@ function Chatbot({ school }) {
             <div style={{ padding:'10px 12px', borderTop:'1px solid #f3f4f6', display:'flex', gap:8 }}>
               <input value={input} onChange={e=>setInput(e.target.value)}
                 onKeyDown={e=>e.key==='Enter'&&sendMessage()}
-                placeholder="Ask about fees, admission… (తెలుగు / हिंदी ok)" maxLength={500}
+                placeholder="Ask about fees, admission..."
                 style={{ flex:1, minWidth:0, border:'1.5px solid #e5e7eb', borderRadius:10, padding:'9px 12px',
                   fontSize:13, outline:'none' }} />
               <button onClick={sendMessage} disabled={loading || !input.trim()}
@@ -184,8 +165,44 @@ function Chatbot({ school }) {
   )
 }
 
+// ── MSG91 OTP widget (phone check on the enquiry form) ───────────────────────
+let widgetPromise = null
+function loadOtpWidget(cfg) {
+  if (window.sendOtp && window.verifyOtp) return Promise.resolve()
+  if (widgetPromise) return widgetPromise
+  widgetPromise = new Promise((resolve, reject) => {
+    const urls = ['https://verify.msg91.com/otp-provider.js', 'https://verify.phone91.com/otp-provider.js']
+    let i = 0
+    const configuration = { widgetId: cfg.widgetId, tokenAuth: cfg.tokenAuth, exposeMethods: true }
+    const attempt = () => {
+      const sc = document.createElement('script'); sc.src = urls[i]; sc.async = true
+      sc.onload = () => {
+        if (typeof window.initSendOTP === 'function') window.initSendOTP(configuration)
+        let n = 0; const t = setInterval(() => {            // the methods appear a moment after init
+          if (window.sendOtp && window.verifyOtp) { clearInterval(t); resolve() }
+          else if (++n > 40) { clearInterval(t); widgetPromise = null; reject(new Error('timeout')) }
+        }, 150)
+      }
+      sc.onerror = () => { if (++i < urls.length) attempt(); else { widgetPromise = null; reject(new Error('load')) } }
+      document.head.appendChild(sc)
+    }
+    attempt()
+  })
+  return widgetPromise
+}
+const otpErr = (e, d) => (typeof e === 'string' ? e : e?.message || e?.error || d)
+const tokenOf = (d) => (typeof d === 'string' ? d : d?.message || d?.token || d?.accessToken || d?.access_token || '')
+
 // ── Enquiry Modal ─────────────────────────────────────────────────────────────
 function EnquiryModal({ school, onClose }) {
+  const [cfg, setCfg] = useState(null)          // null = still checking
+  const [stage, setStage] = useState('form')    // 'form' | 'otp'
+  const [otp, setOtp] = useState('')
+  const [wait, setWait] = useState(0)
+  useEffect(() => {
+    api.get('/discovery/otp-config').then(r => setCfg(r.data || { enabled:false })).catch(() => setCfg({ enabled:false }))
+  }, [])
+  useEffect(() => { if (wait <= 0) return; const t = setTimeout(() => setWait(w => w - 1), 1000); return () => clearTimeout(t) }, [wait])
   const [form, setForm] = useState({ parent_name:'', phone:'', email:'', child_grade:'', area:'', message:'' })
   const [step, setStep] = useState(1)
   const [loading, setLoading] = useState(false)
@@ -193,13 +210,43 @@ function EnquiryModal({ school, onClose }) {
   const set = f => e => setForm(p => ({ ...p, [f]: e.target.value }))
   const GRADES = ['Pre-KG','LKG','UKG','Grade 1','Grade 2','Grade 3','Grade 4','Grade 5','Grade 6','Grade 7','Grade 8','Grade 9','Grade 10']
 
+  const phone10 = form.phone.replace(/\D/g, '')
+  const saveEnquiry = async (otp_token) => {
+    await api.post('/discovery/enquire', { ...form, phone: phone10, school_id: school.id, otp_token })
+    setStep(2)
+  }
+  const sendCode = async () => {
+    await loadOtpWidget(cfg)
+    await new Promise((resolve, reject) => window.sendOtp('91' + phone10, () => resolve(), e => reject(new Error(otpErr(e, 'Could not send the OTP')))))
+    setStage('otp'); setOtp(''); setWait(30)
+  }
   const handleSubmit = async e => {
-    e.preventDefault(); setLoading(true); setError('')
+    e.preventDefault(); setError('')
+    if (!/^[6-9]\d{9}$/.test(phone10)) return setError('Enter a valid 10-digit mobile number')
+    setLoading(true)
     try {
-      await api.post('/discovery/enquire', { ...form, school_id: school.id })
-      setStep(2)
-    } catch (err) { setError(err.response?.data?.message || 'Failed. Try again.') }
+      if (cfg?.enabled) await sendCode()
+      else await saveEnquiry()
+    } catch (err) { setError(err.response?.data?.message || err.message || 'Failed. Try again.') }
     finally { setLoading(false) }
+  }
+  const verifyAndSave = async e => {
+    e.preventDefault(); setError('')
+    if (!/^\d{4,8}$/.test(otp)) return setError('Enter the OTP you received')
+    setLoading(true)
+    try {
+      const data = await new Promise((resolve, reject) => window.verifyOtp(otp, d => resolve(d), er => reject(new Error(otpErr(er, 'Wrong or expired OTP')))))
+      const tk = tokenOf(data)
+      if (!tk) throw new Error('Verification failed. Please try again.')
+      await saveEnquiry(tk)
+    } catch (err) { setError(err.response?.data?.message || err.message || 'Failed. Try again.') }
+    finally { setLoading(false) }
+  }
+  const resend = async () => {
+    if (wait > 0) return
+    setError(''); setLoading(true)
+    try { await new Promise((resolve, reject) => window.retryOtp(null, () => resolve(), er => reject(new Error(otpErr(er, 'Could not resend the OTP'))))); setWait(30) }
+    catch (err) { setError(err.message) } finally { setLoading(false) }
   }
 
   return (
@@ -243,6 +290,25 @@ function EnquiryModal({ school, onClose }) {
               Done
             </button>
           </div>
+        ) : stage === 'otp' ? (
+          <form onSubmit={verifyAndSave} style={{ padding:24 }}>
+            <h3 style={{ fontFamily:'Georgia,serif', fontSize:20, fontWeight:700, color:'#1a1814', marginBottom:4 }}>Verify your mobile number</h3>
+            <p style={{ color:'#6b7280', fontSize:13, marginBottom:18 }}>We sent an OTP to +91 {phone10}.</p>
+            {error && <div style={{ background:'#fef2f2', border:'1px solid #fecaca', borderRadius:10,
+              padding:'10px 14px', marginBottom:14, fontSize:13, color:'#dc2626' }}>{error}</div>}
+            <input value={otp} onChange={e => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))} autoFocus inputMode="numeric" autoComplete="one-time-code" placeholder="Enter OTP"
+              style={{ width:'100%', border:'1.5px solid #e5e7eb', borderRadius:10, padding:'13px 14px', fontSize:20, letterSpacing:'0.3em', textAlign:'center', outline:'none', boxSizing:'border-box' }} />
+            <button type="submit" disabled={loading}
+              style={{ width:'100%', background:loading?'#9ca3af':'#5d5cf5', color:'white', border:'none', borderRadius:12, padding:'14px', fontSize:15, fontWeight:700, cursor:loading?'default':'pointer', marginTop:16 }}>
+              {loading ? 'Verifying...' : 'Verify & Book →'}
+            </button>
+            <div style={{ display:'flex', justifyContent:'space-between', marginTop:12, fontSize:13 }}>
+              <button type="button" onClick={() => { setStage('form'); setError('') }} style={{ background:'none', border:'none', color:'#6b7280', cursor:'pointer' }}>← Change number</button>
+              <button type="button" onClick={resend} disabled={wait > 0 || loading} style={{ background:'none', border:'none', color:wait>0?'#9ca3af':'#5d5cf5', cursor:wait>0?'default':'pointer', fontWeight:600 }}>
+                {wait > 0 ? `Resend in ${wait}s` : 'Resend OTP'}
+              </button>
+            </div>
+          </form>
         ) : (
           <form onSubmit={handleSubmit} style={{ padding:24 }}>
             <h3 style={{ fontFamily:'Georgia,serif', fontSize:20, fontWeight:700, color:'#1a1814', marginBottom:4 }}>
@@ -295,10 +361,10 @@ function EnquiryModal({ school, onClose }) {
                     fontSize:14, outline:'none', resize:'none', boxSizing:'border-box', fontFamily:'inherit' }} />
               </div>
             </div>
-            <button type="submit" disabled={loading}
-              style={{ width:'100%', background:loading?'#9ca3af':'#5d5cf5', color:'white', border:'none',
-                borderRadius:12, padding:'14px', fontSize:15, fontWeight:700, cursor:loading?'default':'pointer', marginTop:18 }}>
-              {loading ? 'Sending...' : 'Book Free Consultation →'}
+            <button type="submit" disabled={loading || cfg === null}
+              style={{ width:'100%', background:(loading||cfg===null)?'#9ca3af':'#5d5cf5', color:'white', border:'none',
+                borderRadius:12, padding:'14px', fontSize:15, fontWeight:700, cursor:(loading||cfg===null)?'default':'pointer', marginTop:18 }}>
+              {loading ? 'Please wait...' : cfg?.enabled ? 'Send OTP to verify →' : 'Book Free Consultation →'}
             </button>
             <p style={{ fontSize:11, color:'#9ca3af', textAlign:'center', marginTop:8 }}>
               🔒 Only shared with {school.name}
