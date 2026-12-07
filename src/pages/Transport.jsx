@@ -86,7 +86,7 @@ function AddBusModal({ initial, onClose, onSaved }) {
         </div>
         <div>
           <label className="label">GPS tracker IMEI</label>
-          <input className="input" value={form.gps_device_id || ''} onChange={e => setForm(p => ({ ...p, gps_device_id: e.target.value.replace(/\D/g, '').slice(0, 20) }))} placeholder="15-digit number from the tracker company" inputMode="numeric" />
+          <input className="input" value={form.gps_device_id || ''} onChange={e => setForm(p => ({ ...p, gps_device_id: e.target.value.replace(/\D/g, '').slice(0, 15) }))} placeholder="15-digit number from the tracker company" inputMode="numeric" />
           <p className="text-xs text-gray-400 mt-1">Optional. Once saved, this bus appears on the live map automatically when the tracker sends its position.</p>
         </div>
         <div className="flex gap-3 pt-2">
@@ -511,7 +511,6 @@ export default function Transport() {
     setEnrolledStudents(res.data || [])
   } catch {}
 }
-loadEnrolled()
 
   const loadAttendance = async () => {
     try {
@@ -528,6 +527,7 @@ loadEnrolled()
   }
 
   useEffect(() => { loadAll() }, [])
+  useEffect(() => { loadEnrolled() }, [])
   useEffect(() => { if (tab === 'attendance')    loadAttendance() }, [tab])
   useEffect(() => { if (tab === 'notifications') loadNotifs()     }, [tab])
 
