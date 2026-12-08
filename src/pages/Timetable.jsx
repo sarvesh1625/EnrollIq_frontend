@@ -11,6 +11,25 @@ const label = (c) => `${c.class}${c.section ? ' - ' + c.section : ''}`
 const key = (c) => `${c.class}|${c.section}`
 const cellKey = (p, d) => `${p}-${d}`
 
+// Subject picker: a normal dropdown (shows every subject even when one is already chosen),
+// with "Other…" to type a subject that is not in the list.
+function SubjectField({ value, onChange, subjects, style }) {
+  const [typing, setTyping] = useState(false)
+  const known = subjects.includes(value)
+  if (typing) {
+    return <input autoFocus placeholder="Type the subject" value={value} onChange={(e) => onChange(e.target.value)}
+      onBlur={() => { if (!value.trim()) setTyping(false) }} style={style} />
+  }
+  return (
+    <select value={value} style={style} onChange={(e) => { if (e.target.value === '__other__') { onChange(''); setTyping(true) } else onChange(e.target.value) }}>
+      <option value="">Subject…</option>
+      {subjects.map((n) => <option key={n} value={n}>{n}</option>)}
+      {value && !known && <option value={value}>{value}</option>}
+      <option value="__other__">✏️ Other (type it)…</option>
+    </select>
+  )
+}
+
 export default function Timetable() {
   const [opts, setOpts] = useState({ classes: [], teachers: [], subjects: [], can_edit: false })
   const [adding, setAdding] = useState(false)
@@ -140,7 +159,7 @@ export default function Timetable() {
                       const c = cells[cellKey(p, d)] || { subject: '', teacher_id: '', room: '' }
                       return (
                         <td key={d} style={{ padding: 6, verticalAlign: 'top' }}>
-                          <input list="tt-subjects" placeholder="Subject" value={c.subject} onChange={(e) => setCell(p, d, { subject: e.target.value })} style={{ ...inp, fontWeight: 600, marginBottom: 4 }} />
+                          <SubjectField value={c.subject} subjects={opts.subjects} onChange={(v) => setCell(p, d, { subject: v })} style={{ ...inp, fontWeight: 600, marginBottom: 4 }} />
                           <select value={c.teacher_id} onChange={(e) => setCell(p, d, { teacher_id: e.target.value })} style={{ ...inp, marginBottom: 4 }}>
                             <option value="">Teacher…</option>
                             {opts.teachers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
@@ -154,9 +173,8 @@ export default function Timetable() {
               </tbody>
             </table>
           )}
-          <datalist id="tt-subjects">{opts.subjects.map((s) => <option key={s} value={s} />)}</datalist>
         </div>
-        <p style={{ color: '#9ca3af', fontSize: 12.5, marginTop: 12 }}>Leave a subject empty for a free period.</p>
+        <p style={{ color: '#9ca3af', fontSize: 12.5, marginTop: 12 }}>Choose “Subject…” (empty) for a free period.</p>
       </div>
     </Layout>
   )
