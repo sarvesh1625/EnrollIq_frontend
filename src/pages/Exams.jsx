@@ -13,7 +13,7 @@ import { GeneratePaperModal, AnswerSheetUpload, InsightsPanel, ViewPaperModal } 
 const examsApi = {
   getExams:      ()      => api.get('/exams'),
   getSubjects:   ()      => api.get('/exams/subjects'),
-  getStudents:   (cls)   => api.get('/students', { params:{ class:cls, limit:200 } }),
+  getStudents:   (cls)   => api.get('/students', { params:{ class:cls, limit:1000 } }),
   createExam:    (d)     => api.post('/exams', d),
   createSubject: (d)     => api.post('/exams/subjects', d),
   getMarks:      (id)    => api.get(`/exams/${id}/marks`),
@@ -340,6 +340,13 @@ function MarkEntry({ exam, subjects, onBack, showToast }) {
       .catch(() => setAiExamEnabled(false))
   }, [])
   const [showUploadSheet, setShowUploadSheet] = useState(false)
+  // closing / refreshing the tab with unsaved marks → the browser asks first
+  useEffect(() => {
+    if (!dirty) return
+    const h = (e) => { e.preventDefault(); e.returnValue = '' }
+    window.addEventListener('beforeunload', h)
+    return () => window.removeEventListener('beforeunload', h)
+  }, [dirty])
   const inputs = useRef({})
 
   const classSubjects = useMemo(() => subjects.filter(s =>
@@ -350,12 +357,7 @@ function MarkEntry({ exam, subjects, onBack, showToast }) {
     const cls = exam.class_name && exam.class_name !== 'All' ? exam.class_name : undefined
     examsApi.getStudents(cls)
       .then(r => setStudents(Array.isArray(r.data) ? r.data : (r.data?.students || r.data?.data || [])))
-      .catch(() => setStudents([
-        { id:1, name:'Arjun Pillai', roll_number:'S-001', class:'Grade 4', section:'A' },
-        { id:2, name:'Deepa Kumar',  roll_number:'S-002', class:'Grade 4', section:'A' },
-        { id:3, name:'Mohan Reddy',  roll_number:'S-003', class:'Grade 4', section:'A' },
-        { id:4, name:'Priya Nair',   roll_number:'S-004', class:'Grade 4', section:'A' },
-      ]))
+      .catch(() => { setStudents([]); showToast('Could not load the students. Please refresh the page.') })
   }, [exam])
 
   useEffect(() => {
@@ -391,8 +393,9 @@ function MarkEntry({ exam, subjects, onBack, showToast }) {
     if (!rows.length) { showToast('No marks entered yet'); setSaving(false); return }
     try { await examsApi.enterMarks(exam.id, { marks: rows }); showToast(`${rows.length} marks saved ✓`) }
     catch (e) {
-      if (e.response) { showToast(e.response.data?.message || 'Could not save marks'); setSaving(false); return }   // real server answer (e.g. locked) — don't pretend it saved
-      showToast('Saved (demo)')
+      // never pretend it saved: keep the marks on screen and the "unsaved" flag on
+      showToast(e.response?.data?.message || 'No connection — your marks were NOT saved. Check the internet and press Save again.')
+      setSaving(false); return
     }
     setSaved(true); setDirty(false); setSaving(false)
     setTimeout(() => setSaved(false), 2500)
@@ -448,7 +451,7 @@ function MarkEntry({ exam, subjects, onBack, showToast }) {
       {/* Header */}
       <div className="page-head" style={{ marginBottom:0 }}>
         <div style={{ display:'flex', alignItems:'center', gap:14, minWidth:0 }}>
-          <button onClick={onBack} className="btn-ghost text-sm">←</button>
+          <button onClick={() => { if (dirty && !confirm('You have unsaved marks. Leave without saving?')) return; onBack() }} className="btn-ghost text-sm">←</button>
           <div style={{ minWidth:0 }}>
             <h2 className="font-serif text-xl font-bold text-ink" style={{ overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
               {exam.name}

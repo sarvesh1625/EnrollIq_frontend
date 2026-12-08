@@ -25,8 +25,10 @@ const aiApi = {
   approvePaper:      (id)     => api.put(`/ai-exams/papers/${id}/approve`),
   uploadAnswerSheet: (formData) => api.post('/ai-exams/answer-sheets', formData, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 300000 }),
   listAnswerSheets:  (examId) => api.get(`/ai-exams/answer-sheets/${examId}`),
-  approveSheet:      (id, marks_override) => api.post(`/ai-exams/answer-sheets/${id}/approve`, { marks_override }),
+  approveSheet:      (id, marks_override) => api.post(`/ai-exams/answer-sheets/${id}/approve`, marks_override == null ? {} : { marks_override }),
   allowRetake:       (id) => api.delete(`/ai-exams/answer-sheets/${id}`),
+  updateQuestion:    (id, d) => api.put(`/ai-exams/questions/${id}`, d),
+  deleteQuestion:    (id) => api.delete(`/ai-exams/questions/${id}`),
   getInsights:       (studentId, examId, refresh) => api.get(`/ai-exams/insights/${studentId}/${examId}`, { params: refresh ? { refresh: true } : {} }),
 }
 
@@ -291,7 +293,7 @@ export function AnswerSheetUpload({ exam, students, subjects, onClose, showToast
       await aiApi.approveSheet(result.id, override)
       showToast('Marks saved ✓')
       onClose()
-    } catch { setErr('Could not save marks.') }
+    } catch (e) { setErr(e.response?.data?.message || 'Could not save marks.') }
   }
 
   const [viewOverride, setViewOverride] = useState(null)
@@ -300,7 +302,7 @@ export function AnswerSheetUpload({ exam, students, subjects, onClose, showToast
       await aiApi.approveSheet(viewing.id, viewOverride)
       showToast('Marks saved ✓')
       setViewing(null); loadSubmissions()
-    } catch { setErr('Could not save marks.') }
+    } catch (e) { setErr(e.response?.data?.message || 'Could not save marks.') }
   }
 
   return (
@@ -337,7 +339,7 @@ export function AnswerSheetUpload({ exam, students, subjects, onClose, showToast
                         <p className="text-xs text-gray-500">{s.subject_name} · {s.image_path === 'typed' ? '⌨ Typed' : (/^\d+ pages$/.test(s.image_path || '') ? '📷 ' + s.image_path : '📷 Photo')}</p>
                       </div>
                       <div style={{ textAlign:'right' }}>
-                        <p className="text-sm font-semibold text-ink">{s.ai_marks}/{s.max_marks}</p>
+                        <p className="text-sm font-semibold text-ink">{s.final_marks != null ? s.final_marks : s.ai_marks}/{s.max_marks}</p>
                         <span className={'badge ' + (s.status==='Approved'?'badge-green':'badge-gray')} style={{ fontSize:10 }}>{s.status}</span>
                       </div>
                     </div>
@@ -549,7 +551,8 @@ export function ViewPaperModal({ exam, onClose }) {
                         value={q.question_text}
                         onChange={e => { const v=e.target.value; setQuestions(qs => qs.map(x => x.id===q.id ? {...x, question_text:v} : x)) }} />
                       <button title="Delete" onClick={async () => {
-                          if (q.id) { try { await aiApi.deleteQuestion(q.id) } catch {} }
+                          if (!confirm('Delete this question?')) return
+                          if (q.id) { try { await aiApi.deleteQuestion(q.id) } catch { alert('Could not delete this question. Please try again.'); return } }
                           setQuestions(qs => qs.filter(x => x.id !== q.id))
                         }} style={{ background:'none', border:'none', color:'#dc2626', cursor:'pointer', fontSize:15, flexShrink:0 }}>🗑</button>
                     </div>
