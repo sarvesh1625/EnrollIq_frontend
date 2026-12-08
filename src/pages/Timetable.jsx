@@ -7,12 +7,14 @@ import api from '../api/axios'
 
 const DAYS = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat']]
 const DEFAULT_TIMES = [['09:00', '09:45'], ['09:45', '10:30'], ['10:45', '11:30'], ['11:30', '12:15'], ['13:00', '13:45'], ['13:45', '14:30'], ['14:30', '15:15'], ['15:15', '16:00']]
-const label = (c) => `Class ${c.class}${c.section ? ' - ' + c.section : ''}`
+const label = (c) => `${c.class}${c.section ? ' - ' + c.section : ''}`
 const key = (c) => `${c.class}|${c.section}`
 const cellKey = (p, d) => `${p}-${d}`
 
 export default function Timetable() {
-  const [opts, setOpts] = useState({ classes: [], teachers: [], subjects: [] })
+  const [opts, setOpts] = useState({ classes: [], teachers: [], subjects: [], can_edit: false })
+  const [adding, setAdding] = useState(false)
+  const [nc, setNc] = useState({ name: '', section: '' })
   const [sel, setSel] = useState('')
   const [periods, setPeriods] = useState(8)
   const [times, setTimes] = useState(() => DEFAULT_TIMES.map(([s, e]) => ({ start: s, end: e })))
@@ -21,7 +23,27 @@ export default function Timetable() {
   const [loading, setLoading] = useState(false)
   const [msg, setMsg] = useState(null)
 
-  useEffect(() => { api.get('/timetable/options').then((r) => { setOpts(r.data); if (r.data.classes[0]) setSel(key(r.data.classes[0])) }).catch(() => setMsg({ ok: false, text: 'Could not load classes.' })) }, [])
+  const loadOpts = useCallback((pick) => api.get('/timetable/options').then((r) => {
+    setOpts(r.data)
+    setSel((cur) => pick || (cur && r.data.classes.some((c) => key(c) === cur) ? cur : (r.data.classes[0] ? key(r.data.classes[0]) : '')))
+  }).catch(() => setMsg({ ok: false, text: 'Could not load classes.' })), [])
+  useEffect(() => { loadOpts() }, [loadOpts])
+
+  const addClass = async () => {
+    if (!nc.name.trim()) { setMsg({ ok: false, text: 'Enter the class name.' }); return }
+    try {
+      await api.post('/timetable/classes', { class: nc.name, section: nc.section })
+      const pick = `${nc.name.trim()}|${nc.section.trim()}`
+      setAdding(false); setNc({ name: '', section: '' }); setMsg({ ok: true, text: 'Class added.' }); await loadOpts(pick)
+    } catch (e) { setMsg({ ok: false, text: e.response?.data?.message || 'Could not add the class.' }) }
+  }
+  const removeClass = async () => {
+    const [cls, section] = sel.split('|')
+    if (!window.confirm(`Remove the class "${cls}${section ? ' - ' + section : ''}"?`)) return
+    try { await api.delete('/timetable/classes', { params: { class: cls, section } }); setMsg({ ok: true, text: 'Class removed.' }); await loadOpts('') }
+    catch (e) { setMsg({ ok: false, text: e.response?.data?.message || 'Could not remove the class.' }) }
+  }
+  const current = opts.classes.find((c) => key(c) === sel)
 
   const load = useCallback(async () => {
     if (!sel) return
@@ -77,10 +99,22 @@ export default function Timetable() {
               {[4, 5, 6, 7, 8, 9, 10].map((n) => <option key={n} value={n}>{n}</option>)}
             </select>
           </label>
+          {opts.can_edit && <button className="btn" onClick={() => setAdding((a) => !a)} style={{ background: '#fff', border: '1px solid #e5e7eb' }}>+ Add class</button>}
+          {opts.can_edit && current?.managed && <button className="btn" onClick={removeClass} title="Remove this class" style={{ background: '#fff', border: '1px solid #e5e7eb' }}>Remove class</button>}
           <div style={{ flex: 1 }} />
-          <button className="btn" onClick={clear} disabled={!sel} style={{ background: '#fff', border: '1px solid #e5e7eb' }}>Clear</button>
-          <button className="btn btn-primary" onClick={save} disabled={busy || !sel}>{busy ? 'Saving…' : 'Save timetable'}</button>
+          {opts.can_edit && <button className="btn" onClick={clear} disabled={!sel} style={{ background: '#fff', border: '1px solid #e5e7eb' }}>Clear</button>}
+          {opts.can_edit && <button className="btn btn-primary" onClick={save} disabled={busy || !sel}>{busy ? 'Saving…' : 'Save timetable'}</button>}
         </div>
+        {adding && opts.can_edit && (
+          <div className="card" style={{ marginBottom: 16, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+            <input list="tt-classnames" placeholder="Class / course name  (e.g. Grade 5, B.Tech CSE – Year 2)" value={nc.name} onChange={(e) => setNc((v) => ({ ...v, name: e.target.value }))} style={{ ...inp, width: 330, padding: '9px 10px' }} />
+            <input placeholder="Section (optional)" value={nc.section} onChange={(e) => setNc((v) => ({ ...v, section: e.target.value }))} style={{ ...inp, width: 150, padding: '9px 10px' }} />
+            <button className="btn btn-primary" onClick={addClass}>Add</button>
+            <button className="btn" onClick={() => setAdding(false)} style={{ background: '#fff', border: '1px solid #e5e7eb' }}>Cancel</button>
+            <datalist id="tt-classnames">{Array.from(new Set(opts.classes.map((c) => c.class))).map((n) => <option key={n} value={n} />)}</datalist>
+            <p style={{ width: '100%', color: '#9ca3af', fontSize: 12, margin: 0 }}>Use the same name your students' class has, so they match. Only the school admin can add or remove classes.</p>
+          </div>
+        )}
         {msg && <div style={{ marginBottom: 14, padding: '10px 14px', borderRadius: 10, fontSize: 13.5, background: msg.ok ? '#dcfce7' : '#fee2e2', color: msg.ok ? '#15803d' : '#b91c1c' }}>{msg.text}</div>}
 
         <div className="card" style={{ overflowX: 'auto', padding: 0 }}>
