@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
 import Layout from '../components/Layout'
 import api from '../api/axios'
+import { useAuth } from '../context/AuthContext'
 import { GeneratePaperModal, AnswerSheetUpload, InsightsPanel, ViewPaperModal } from './AIExamTools'
 
 /* ═══════════════════════════════════════════════════════════════
@@ -20,7 +21,17 @@ const examsApi = {
   enterMarks:    (id, d) => api.post(`/exams/${id}/marks`, d),
   generateRC:    (id)    => api.post(`/exams/${id}/generate-report-cards`),
   getReportCard: (sid)   => api.get(`/exams/report-card/${sid}`),
+  updateExam:    (id, d) => api.put(`/exams/${id}`, d),
+  deleteExam:    (id)    => api.delete(`/exams/${id}`),
+  updateSubject: (id, d) => api.put(`/exams/subjects/${id}`, d),
+  deleteSubject: (id)    => api.delete(`/exams/subjects/${id}`),
+  getClasses:    ()      => api.get('/exams/classes'),
 }
+
+// roles allowed to verify / reopen marks and to delete exams and subjects (same list as the server)
+const MANAGER_ROLES = ['admin', 'chairman', 'principal', 'super_admin']
+const IMG_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace(/\/api\/?$/, '')
+const imgUrl = (u) => !u ? u : (u.startsWith('http') ? u : `${IMG_BASE}${u}`)
 
 const CLASSES    = ['Pre-LKG','Nursery','LKG','UKG','Pre-KG','Grade 1','Grade 2','Grade 3','Grade 4','Grade 5','Grade 6','Grade 7','Grade 8','Grade 9','Grade 10']
 const EXAM_TYPES = ['Unit Test','Term Exam','Half Yearly','Annual','Mock Test']
@@ -49,7 +60,7 @@ function calcGrade(marks, max) {
   return (GRADE_SCALE.find(g => pct >= g.min) || GRADE_SCALE.at(-1)).grade
 }
 const gradeColor = (g) => (GRADE_SCALE.find(x => x.grade === g) || {}).color || '#6b7280'
-const fmtDate = (d) => d ? new Date(d).toLocaleDateString('en-IN', { day:'numeric', month:'short', year:'numeric' }) : '—'
+const fmtDate = (d) => { if (!d) return '—'; const t = /^\d{4}-\d{2}-\d{2}$/.test(d) ? d + 'T00:00:00' : d; return new Date(t).toLocaleDateString('en-IN', { day:'numeric', month:'short', year:'numeric' }) }
 
 /* ─── Shared modal shell ──────────────────────────────────────── */
 function Modal({ title, subtitle, onClose, children, wide }) {
@@ -70,8 +81,10 @@ function Modal({ title, subtitle, onClose, children, wide }) {
 }
 
 /* ─── Create Exam ─────────────────────────────────────────────── */
-function ExamModal({ onClose, onSaved, showToast }) {
-  const [form, setForm]     = useState({ name:'', class_name:'Grade 4', exam_type:'Unit Test', start_date:'', end_date:'' })
+function ExamModal({ exam, classes, onClose, onSaved, showToast }) {
+  const [form, setForm]     = useState(exam
+    ? { name: exam.name || '', class_name: exam.class_name || 'All', exam_type: exam.exam_type || 'Unit Test', start_date: exam.start_ymd || '', end_date: exam.end_ymd || '' }
+    : { name:'', class_name: classes.includes('Grade 4') ? 'Grade 4' : (classes[0] || 'All'), exam_type:'Unit Test', start_date:'', end_date:'' })
   const [saving, setSaving] = useState(false)
   const [err, setErr]       = useState('')
   const set = f => e => setForm(p => ({ ...p, [f]: e.target.value }))
@@ -82,12 +95,16 @@ function ExamModal({ onClose, onSaved, showToast }) {
       setErr('End date cannot be before the start date.'); return
     }
     setSaving(true); setErr('')
-    try { await examsApi.createExam(form); showToast('Exam created ✓'); onSaved() }
-    catch (e2) { setErr(e2.response?.data?.message || 'Could not create exam.'); setSaving(false) }
+    try {
+      if (exam) { await examsApi.updateExam(exam.id, form); showToast('Exam updated ✓') }
+      else { await examsApi.createExam(form); showToast('Exam created ✓') }
+      onSaved()
+    }
+    catch (e2) { setErr(e2.response?.data?.message || (exam ? 'Could not update exam.' : 'Could not create exam.')); setSaving(false) }
   }
 
   return (
-    <Modal title="Create exam" subtitle="Set up a new assessment" onClose={onClose}>
+    <Modal title={exam ? 'Edit exam' : 'Create exam'} subtitle={exam ? exam.name : 'Set up a new assessment'} onClose={onClose}>
       <form onSubmit={submit} style={{ display:'flex', flexDirection:'column', gap:14 }}>
         {err && <div className="badge badge-red" style={{ padding:'8px 12px', borderRadius:8 }}>{err}</div>}
         <div>
@@ -100,7 +117,7 @@ function ExamModal({ onClose, onSaved, showToast }) {
             <label className="label">Class</label>
             <select className="input" value={form.class_name} onChange={set('class_name')}>
               <option value="All">All Classes</option>
-              {CLASSES.map(c => <option key={c}>{c}</option>)}
+              {classes.map(c => <option key={c}>{c}</option>)}
             </select>
           </div>
           <div>
@@ -120,7 +137,7 @@ function ExamModal({ onClose, onSaved, showToast }) {
         </div>
         <div style={{ display:'flex', gap:10, paddingTop:4 }}>
           <button type="submit" className="btn-primary" style={{ flex:1 }} disabled={saving}>
-            {saving ? 'Creating…' : 'Create exam'}
+            {saving ? 'Saving…' : exam ? 'Save changes' : 'Create exam'}
           </button>
           <button type="button" className="btn-ghost" onClick={onClose}>Cancel</button>
         </div>
@@ -130,19 +147,25 @@ function ExamModal({ onClose, onSaved, showToast }) {
 }
 
 /* ─── Add Subject ─────────────────────────────────────────────── */
-function SubjectModal({ onClose, onSaved, showToast }) {
-  const [form, setForm]     = useState({ name:'', code:'', class_name:'Grade 4', max_marks:100 })
+function SubjectModal({ subject, classes, onClose, onSaved, showToast }) {
+  const [form, setForm]     = useState(subject
+    ? { name: subject.name || '', code: subject.code || '', class_name: subject.class_name || (classes[0] || ''), max_marks: subject.max_marks ?? 100 }
+    : { name:'', code:'', class_name: classes.includes('Grade 4') ? 'Grade 4' : (classes[0] || ''), max_marks:100 })
   const [saving, setSaving] = useState(false)
   const set = f => e => setForm(p => ({ ...p, [f]: e.target.value }))
 
   const submit = async (e) => {
     e.preventDefault(); setSaving(true)
-    try { await examsApi.createSubject(form); showToast('Subject added ✓'); onSaved() }
+    try {
+      if (subject) { await examsApi.updateSubject(subject.id, form); showToast('Subject updated ✓') }
+      else { await examsApi.createSubject(form); showToast('Subject added ✓') }
+      onSaved()
+    }
     catch (e2) { alert(e2.response?.data?.message || 'Error'); setSaving(false) }
   }
 
   return (
-    <Modal title="Add subject" subtitle="Subjects are per class" onClose={onClose}>
+    <Modal title={subject ? 'Edit subject' : 'Add subject'} subtitle="Subjects are per class" onClose={onClose}>
       <form onSubmit={submit} style={{ display:'flex', flexDirection:'column', gap:14 }}>
         <div>
           <label className="label">Subject name *</label>
@@ -161,12 +184,12 @@ function SubjectModal({ onClose, onSaved, showToast }) {
         <div>
           <label className="label">Class</label>
           <select className="input" value={form.class_name} onChange={set('class_name')}>
-            {CLASSES.map(c => <option key={c}>{c}</option>)}
+            {classes.map(c => <option key={c}>{c}</option>)}
           </select>
         </div>
         <div style={{ display:'flex', gap:10, paddingTop:4 }}>
           <button type="submit" className="btn-primary" style={{ flex:1 }} disabled={saving}>
-            {saving ? 'Saving…' : 'Add subject'}
+            {saving ? 'Saving…' : subject ? 'Save changes' : 'Add subject'}
           </button>
           <button type="button" className="btn-ghost" onClick={onClose}>Cancel</button>
         </div>
@@ -188,8 +211,9 @@ function ReportCard({ student, exam, rows, onClose, aiExamEnabled }) {
     const html = document.getElementById('rc-print')?.innerHTML
     const w = window.open('', '_blank', 'width=820,height=1000')
     if (!w) return
-    w.document.write(`<html><head><title>Report Card — ${student.name}</title>
+    w.document.write(`<html><head><title>Report Card — ${String(student.name || '').replace(/[<>&"]/g, '')}</title>
       <style>
+        :root{--c-brand:${exam.school_brand_color || '#0f766e'};--c-ink:#18150f}
         *{box-sizing:border-box;margin:0;padding:0}
         body{font-family:Georgia,'Times New Roman',serif;padding:32px;color:#18150f}
         table{width:100%;border-collapse:collapse;margin:16px 0}
@@ -199,7 +223,9 @@ function ReportCard({ student, exam, rows, onClose, aiExamEnabled }) {
         @page{margin:14mm}
       </style></head><body>${html}</body></html>`)
     w.document.close(); w.focus()
-    setTimeout(() => w.print(), 350)
+    // print only after the school logo has loaded (or after 3 seconds)
+    const loaded = Promise.all(Array.from(w.document.images).map(i => i.complete ? null : new Promise(r => { i.onload = i.onerror = r })))
+    Promise.race([loaded, new Promise(r => setTimeout(r, 3000))]).then(() => setTimeout(() => w.print(), 200))
   }
 
   return (
@@ -216,6 +242,7 @@ function ReportCard({ student, exam, rows, onClose, aiExamEnabled }) {
           <div id="rc-print">
             {/* School header */}
             <div style={{ textAlign:'center', borderBottom:'2px solid var(--c-brand)', paddingBottom:14, marginBottom:18 }}>
+              {exam.school_logo && <img src={imgUrl(exam.school_logo)} alt="" style={{ height:54, display:'block', margin:'0 auto 6px', objectFit:'contain' }} />}
               <p style={{ fontSize:22, fontWeight:700, fontFamily:'Georgia, serif', color:'var(--c-ink)' }}>
                 {exam.school_name || 'EnrollIQ School'}
               </p>
@@ -234,7 +261,7 @@ function ReportCard({ student, exam, rows, onClose, aiExamEnabled }) {
                 </tr>
                 <tr>
                   <td style={cellL}>Class</td><td style={cellV}>{student.class}{student.section ? ` - ${student.section}` : ''}</td>
-                  <td style={cellL}>Exam Date</td><td style={cellV}>{fmtDate(exam.start_date)}</td>
+                  <td style={cellL}>Exam Date</td><td style={cellV}>{fmtDate(exam.start_ymd || exam.start_date)}</td>
                 </tr>
               </tbody>
             </table>
@@ -292,6 +319,7 @@ function ReportCard({ student, exam, rows, onClose, aiExamEnabled }) {
             <div style={{ display:'flex', justifyContent:'space-between', marginTop:44, paddingTop:8 }}>
               {['Class Teacher', 'Principal', 'Parent'].map(s => (
                 <div key={s} style={{ textAlign:'center', width:'30%' }}>
+                  {s === 'Principal' && exam.principal_name && <div style={{ fontSize:12, fontWeight:700, marginBottom:4 }}>{exam.principal_name}</div>}
                   <div style={{ borderTop:'1px solid #999', paddingTop:5, fontSize:11, color:'#6b6b6b' }}>{s}</div>
                 </div>
               ))}
@@ -331,6 +359,8 @@ function MarkEntry({ exam, subjects, onBack, showToast }) {
   const [showGenPaper, setShowGenPaper]     = useState(false)
   const [showViewPaper, setShowViewPaper]   = useState(false)
   const [aiExamEnabled, setAiExamEnabled]   = useState(false)
+  const { user } = useAuth()
+  const isMgr = MANAGER_ROLES.includes(user?.role)
   const [mstatus, setMstatus]     = useState(exam.marks_status || 'open')   // open | submitted | verified
   const locked = mstatus === 'verified'
 
@@ -459,7 +489,7 @@ function MarkEntry({ exam, subjects, onBack, showToast }) {
             <div className="flex items-center gap-2 mt-1 flex-wrap">
               <span className={`badge ${TYPE_STYLE[exam.exam_type] || 'badge-gray'}`}>{exam.exam_type}</span>
               <span className="text-xs text-gray-400">{exam.class_name}</span>
-              {exam.start_date && <span className="text-xs text-gray-400">· {fmtDate(exam.start_date)}</span>}
+              {exam.start_date && <span className="text-xs text-gray-400">· {fmtDate(exam.start_ymd || exam.start_date)}</span>}
             </div>
           </div>
         </div>
@@ -471,8 +501,8 @@ function MarkEntry({ exam, subjects, onBack, showToast }) {
             {locked ? '🔒 Verified' : mstatus === 'submitted' ? '⏳ Awaiting verification' : '✏️ Open'}
           </span>
           {mstatus === 'open' && <button className="btn-ghost text-sm" onClick={() => markFlow('submit')}>📨 Submit for verification</button>}
-          {mstatus !== 'verified' && <button className="btn-ghost text-sm" onClick={() => markFlow('verify')}>✅ Verify & lock</button>}
-          {mstatus !== 'open' && <button className="btn-ghost text-sm" onClick={() => markFlow('reopen')}>↩ Reopen</button>}
+          {isMgr && mstatus !== 'verified' && <button className="btn-ghost text-sm" onClick={() => markFlow('verify')}>✅ Verify & lock</button>}
+          {isMgr && mstatus !== 'open' && <button className="btn-ghost text-sm" onClick={() => markFlow('reopen')}>↩ Reopen</button>}
           <button className="btn-ghost text-sm" onClick={genRC} disabled={!locked} title={locked ? '' : 'Verify the marks first'}>📄 Generate report cards</button>
           <button className="btn-primary" onClick={save} disabled={saving || !dirty || locked}>
             {saving ? 'Saving…' : saved ? '✓ Saved' : dirty ? '💾 Save marks' : 'Saved'}
@@ -729,6 +759,11 @@ export default function Exams() {
   const [subjects, setSubjects] = useState([])
   const [showExam, setShowExam] = useState(false)
   const [showSub, setShowSub]   = useState(false)
+  const [editExam, setEditExam] = useState(null)
+  const [editSub, setEditSub]   = useState(null)
+  const [classes, setClasses]   = useState(CLASSES)
+  const { user: me } = useAuth()
+  const isMgr = MANAGER_ROLES.includes(me?.role)
   const [marksFor, setMarksFor] = useState(null)
   const [loading, setLoading]   = useState(true)
   const [search, setSearch]     = useState('')
@@ -744,6 +779,20 @@ export default function Exams() {
     setLoading(false)
   }
   useEffect(() => { load() }, [])
+  useEffect(() => { examsApi.getClasses().then(r => { if (Array.isArray(r.data) && r.data.length) setClasses(r.data) }).catch(() => {}) }, [])
+
+  const removeExam = async (exam) => {
+    if (!confirm(`Delete "${exam.name}"?\n\nIts question papers, exam-duty sessions and uploaded answer sheets are deleted too. This cannot be undone.`)) return
+    try { const r = await examsApi.deleteExam(exam.id); showToast(r.data?.message || 'Exam deleted'); load() }
+    catch (e) { showToast(e.response?.data?.message || 'Could not delete the exam') }
+  }
+  const removeSubject = async (sub) => {
+    if (!confirm(`Delete the subject "${sub.name}" (${sub.class_name})?`)) return
+    try { const r = await examsApi.deleteSubject(sub.id); showToast(r.data?.message || 'Subject deleted'); load() }
+    catch (e) { showToast(e.response?.data?.message || 'Could not delete the subject') }
+  }
+  // class names for the subjects tab: the school's classes first, then any class a subject already uses
+  const subjectClasses = useMemo(() => [...new Set([...classes, ...subjects.map(x => x.class_name).filter(Boolean)])].filter(c => subjects.some(x => x.class_name === c)), [classes, subjects])
 
   const stats = useMemo(() => ({
     total: exams.length,
@@ -826,7 +875,7 @@ export default function Exams() {
                 <input className="input" style={{ flex:1, minWidth:180 }} placeholder="Search exams…"
                   value={search} onChange={e => setSearch(e.target.value)} />
                 <select className="input" style={{ width:150 }} value={clsFilter} onChange={e => setCls(e.target.value)}>
-                  <option>All</option>{CLASSES.map(c => <option key={c}>{c}</option>)}
+                  <option>All</option>{classes.map(c => <option key={c}>{c}</option>)}
                 </select>
               </div>
 
@@ -848,7 +897,7 @@ export default function Exams() {
                           <div className="flex items-center gap-2 mt-1 flex-wrap">
                             <span className={`badge ${TYPE_STYLE[exam.exam_type] || 'badge-gray'}`}>{exam.exam_type}</span>
                             <span className="text-xs text-gray-400">{exam.class_name}</span>
-                            {exam.start_date && <span className="text-xs text-gray-400">· {fmtDate(exam.start_date)}</span>}
+                            {exam.start_date && <span className="text-xs text-gray-400">· {fmtDate(exam.start_ymd || exam.start_date)}</span>}
                           </div>
                         </div>
                         <div style={{ display:'flex', alignItems:'center', gap:22, flexWrap:'wrap' }}>
@@ -865,6 +914,10 @@ export default function Exams() {
                             onClick={e => { e.stopPropagation(); setMarksFor(exam) }}>
                             ✏️ Enter marks
                           </button>
+                          <button className="btn-ghost" style={{ padding:'8px 12px', fontSize:12.5 }}
+                            onClick={e => { e.stopPropagation(); setEditExam(exam) }}>Edit</button>
+                          {isMgr && <button className="btn-ghost" style={{ padding:'8px 12px', fontSize:12.5, color:'var(--c-red)' }}
+                            onClick={e => { e.stopPropagation(); removeExam(exam) }}>Delete</button>}
                         </div>
                       </div>
                     </div>
@@ -886,7 +939,7 @@ export default function Exams() {
             </div>
           ) : (
             <div className="flex flex-col gap-5">
-              {CLASSES.filter(c => subjects.some(s => s.class_name === c)).map(cls => {
+              {subjectClasses.map(cls => {
                 const list = subjects.filter(s => s.class_name === cls)
                 const totalMarks = list.reduce((a, s) => a + Number(s.max_marks || 0), 0)
                 return (
@@ -904,6 +957,10 @@ export default function Exams() {
                           <p className="text-xs text-gray-400 mt-1">
                             {s.code ? `${s.code} · ` : ''}Max {s.max_marks}
                           </p>
+                          <div style={{ display:'flex', gap:10, marginTop:8 }}>
+                            <button className="text-xs text-brand-600 hover:underline" onClick={() => setEditSub(s)}>Edit</button>
+                            {isMgr && <button className="text-xs hover:underline" style={{ color:'var(--c-red)' }} onClick={() => removeSubject(s)}>Delete</button>}
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -915,8 +972,10 @@ export default function Exams() {
         )}
       </div>
 
-      {showExam && <ExamModal    onClose={() => setShowExam(false)} onSaved={() => { setShowExam(false); load() }} showToast={showToast} />}
-      {showSub  && <SubjectModal onClose={() => setShowSub(false)}  onSaved={() => { setShowSub(false);  load() }} showToast={showToast} />}
+      {(showExam || editExam) && <ExamModal exam={editExam} classes={classes} onClose={() => { setShowExam(false); setEditExam(null) }}
+        onSaved={() => { setShowExam(false); setEditExam(null); load() }} showToast={showToast} />}
+      {(showSub || editSub) && <SubjectModal subject={editSub} classes={classes} onClose={() => { setShowSub(false); setEditSub(null) }}
+        onSaved={() => { setShowSub(false); setEditSub(null); load() }} showToast={showToast} />}
     </Layout>
   )
 }
