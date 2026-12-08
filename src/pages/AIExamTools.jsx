@@ -284,11 +284,18 @@ export function AnswerSheetUpload({ exam, students, subjects, onClose, showToast
   const [submissions, setSubmissions] = useState([])
   const [viewing, setViewing] = useState(null)  // a submitted sheet being reviewed
   const [view, setView] = useState('submissions')  // 'submissions' | 'upload'
+  const [papers, setPapers] = useState([])            // question papers of this exam
+  const [paperId, setPaperId] = useState('')          // the paper the sheet is graded against
 
   const loadSubmissions = async () => {
     try { const res = await aiApi.listAnswerSheets(exam.id); setSubmissions(res.data || []) } catch {}
   }
   useEffect(() => { loadSubmissions() }, [])
+  useEffect(() => { aiApi.listPapers(exam.id).then(r => setPapers(r.data || [])).catch(() => {}) }, [])   // eslint-disable-line
+
+  // only APPROVED papers of the chosen subject can be used; the newest one is picked by default
+  const subjectPapers = papers.filter(p => String(p.subject_id) === String(subjectId) && p.status === 'Approved')
+  useEffect(() => { setPaperId(subjectPapers.length ? String(subjectPapers[0].id) : '') }, [subjectId, papers])   // eslint-disable-line
 
   const handleFiles = async (e) => {
     const picked = Array.from(e.target.files || [])
@@ -316,6 +323,7 @@ export function AnswerSheetUpload({ exam, students, subjects, onClose, showToast
       formData.append('exam_id', exam.id)
       formData.append('student_id', studentId)
       formData.append('subject_id', subjectId)
+      if (paperId) formData.append('paper_id', paperId)
       const res = await aiApi.uploadAnswerSheet(formData)
       setResult(res.data)
     } catch (e) {
@@ -441,6 +449,23 @@ export function AnswerSheetUpload({ exam, students, subjects, onClose, showToast
                 {subjects.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
             </div>
+          </div>
+
+          <div>
+            <label className="label">Question paper to grade against</label>
+            {subjectPapers.length > 0 ? (
+              <select className="input" value={paperId} onChange={e => setPaperId(e.target.value)}>
+                {subjectPapers.map(p => (
+                  <option key={p.id} value={p.id}>
+                    {p.difficulty} · {p.total_marks} marks · {p.question_count} questions · {new Date(p.created_at).toLocaleDateString('en-GB')}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <p className="text-xs" style={{ color:'#b45309', background:'#fffbeb', border:'1px solid #fde68a', borderRadius:8, padding:'8px 10px' }}>
+                No approved question paper for this subject. The AI will grade without an answer key, so marks are less reliable. Approve a paper first for better grading.
+              </p>
+            )}
           </div>
 
           {!result && (
