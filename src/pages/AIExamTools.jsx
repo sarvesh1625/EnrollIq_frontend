@@ -5,6 +5,7 @@ function safeBreakdown(v) {
   try { return JSON.parse(v || '[]') } catch { return [] }
 }
 import api from '../api/axios'
+import { TextbookLibraryModal, ChapterPicker } from './TextbookLibrary'
 
 /* ═══════════════════════════════════════════════════════════════
    AI Exam Tools — plugs into Exams.jsx
@@ -119,6 +120,10 @@ export function GeneratePaperModal({ exam, subjects, onClose, showToast }) {
   const [err, setErr] = useState('')
   const [extracting, setExtracting] = useState(false)
   const [pdfName, setPdfName] = useState('')
+  const [source, setSource] = useState('topics')       // 'topics' (type / small PDF) or 'book' (chapters from the textbook library)
+  const [chosen, setChosen] = useState([])             // chapters picked from the library
+  const [showLib, setShowLib] = useState(false)
+  const [libKey, setLibKey] = useState(0)
   const set = f => e => setForm(p => ({ ...p, [f]: e.target.value }))
 
   const handlePdf = async (e) => {
@@ -138,10 +143,14 @@ export function GeneratePaperModal({ exam, subjects, onClose, showToast }) {
   }
 
   const generate = async () => {
-    if (!form.subject_id || !form.topics.trim()) { setErr('Pick a subject and enter topics.'); return }
+    if (!form.subject_id) { setErr('Pick a subject.'); return }
+    if (source === 'book' && !chosen.length) { setErr('Choose at least one chapter.'); return }
+    if (source === 'topics' && !form.topics.trim()) { setErr('Enter the topics to cover.'); return }
     setLoading(true); setErr('')
     try {
-      const res = await aiApi.generatePaper({ ...form, exam_id: exam.id, class_name: exam.class_name })
+      const body = { ...form, exam_id: exam.id, class_name: exam.class_name }
+      if (source === 'book') body.chapter_ids = chosen.map(c => c.id)
+      const res = await aiApi.generatePaper(body)
       setQuestions(res.data.questions)
       setPaperId(res.data.paper_id)
     } catch (e) {
@@ -175,6 +184,26 @@ export function GeneratePaperModal({ exam, subjects, onClose, showToast }) {
                   {subjects.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
                 </select>
               </div>
+              <div style={{ display:'flex', gap:8 }}>
+                <button type="button" className={source==='topics'?'btn-primary':'btn-ghost'} style={{ flex:1, fontSize:13 }} onClick={() => setSource('topics')}>✍️ Type topics</button>
+                <button type="button" className={source==='book'?'btn-primary':'btn-ghost'} style={{ flex:1, fontSize:13 }} onClick={() => setSource('book')}>📚 From a textbook</button>
+              </div>
+
+              {source === 'book' && (
+                <div>
+                  <label className="label">Chapters *</label>
+                  <ChapterPicker examClass={exam.class_name} subjectId={form.subject_id} selected={chosen} setSelected={setChosen}
+                    refreshKey={libKey} onManage={() => setShowLib(true)} />
+                </div>
+              )}
+
+              {source === 'book' ? (
+                <div>
+                  <label className="label">Focus on (optional)</label>
+                  <input className="input" value={form.topics} onChange={set('topics')}
+                    placeholder="e.g. only the poem and the exercises — leave empty to cover the whole chapters" />
+                </div>
+              ) : (
               <div>
                 <label className="label">Topics to cover *</label>
                 <label className="block border-2 border-dashed rounded-lg p-3 text-center cursor-pointer mb-2"
@@ -186,6 +215,7 @@ export function GeneratePaperModal({ exam, subjects, onClose, showToast }) {
                   placeholder="e.g. Fractions, decimals, basic geometry — chapters 3-5" />
                 <p className="text-xs text-gray-400 mt-1">PDF must contain real text (not a scanned image) — edit the extracted text if it needs trimming.</p>
               </div>
+              )}
               <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:12 }} className="g-2">
                 <div>
                   <label className="label">Difficulty</label>
@@ -232,6 +262,12 @@ export function GeneratePaperModal({ exam, subjects, onClose, showToast }) {
           )}
         </div>
       </div>
+      {showLib && (
+        <div onClick={e => e.stopPropagation()}>
+          <TextbookLibraryModal defaultClass={exam.class_name} subjects={subjects} showToast={showToast}
+            onClose={() => setShowLib(false)} onChanged={() => setLibKey(k => k + 1)} />
+        </div>
+      )}
     </div>
   )
 }
