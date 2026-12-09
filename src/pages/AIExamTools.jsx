@@ -33,6 +33,24 @@ const aiApi = {
   getInsights:       (studentId, examId, refresh) => api.get(`/ai-exams/insights/${studentId}/${examId}`, { params: refresh ? { refresh: true } : {} }),
 }
 
+// Scale question marks so they add up to exactly `total` (used for papers whose marks do not match).
+function fitMarks(marks, total) {
+  const m = marks.map(x => (Number(x) > 0 ? Math.round(Number(x)) || 1 : 1))
+  const sum = m.reduce((a, b) => a + b, 0)
+  total = Math.round(Number(total))
+  if (!(total > 0) || sum === total || total < m.length) return m
+  const raw = m.map(x => (x * total) / sum)
+  const out = raw.map(x => Math.max(1, Math.floor(x)))
+  let diff = total - out.reduce((a, b) => a + b, 0)
+  const byFraction = raw.map((x, i) => [x - Math.floor(x), i]).sort((a, b) => b[0] - a[0]).map(p => p[1])
+  const byValue = out.map((x, i) => [x, i]).sort((a, b) => b[0] - a[0]).map(p => p[1])
+  for (let k = 0; diff !== 0 && k < 5000; k++) {
+    if (diff > 0) { out[byFraction[k % byFraction.length]]++; diff-- }
+    else { const i = byValue[k % byValue.length]; if (out[i] > 1) { out[i]--; diff++ } }
+  }
+  return out
+}
+
 /* ─── Helpers: multi-page upload + printable question paper ─── */
 export const MAX_PAGES = 20
 
@@ -63,7 +81,7 @@ export function buildPaperHtml({ exam, paper, questions, withAnswers }) {
   const title = `${exam.name || 'Exam'} — ${paper.subject_name || 'Question Paper'}`
   const qHtml = questions.map((q, i) => {
     const opts = Array.isArray(q.options) && q.options.length
-      ? `<ol class="opts">${q.options.map(o => `<li>${escHtml(o)}</li>`).join('')}</ol>` : ''
+      ? `<ol class="opts">${q.options.map(o => `<li>${escHtml(String(o).replace(/^\s*\(?[A-Da-d][\).:\-]\s*/, ''))}</li>`).join('')}</ol>` : ''
     const ans = withAnswers && q.correct_answer ? `<div class="ans"><b>Answer:</b> ${escHtml(q.correct_answer)}</div>` : ''
     return `<div class="q"><div class="qrow"><span class="qn">${i + 1}.</span><span class="qt">${escHtml(q.question_text)}</span><span class="qm">[${escHtml(q.marks)}]</span></div>${opts}${ans}</div>`
   }).join('')
@@ -549,16 +567,21 @@ export function ViewPaperModal({ exam, onClose }) {
   const [questions, setQuestions] = useState([])
   const [loading, setLoading]   = useState(true)
   const [saving, setSaving]     = useState(false)
+  const [target, setTarget]     = useState('')           // the total this paper should add up to
 
-  useEffect(() => {
-    aiApi.listPapers(exam.id)
-      .then(res => setPapers(res.data || []))
-      .catch(() => {})
-      .finally(() => setLoading(false))
-  }, [])
+  const reload = () => aiApi.listPapers(exam.id).then(res => setPapers(res.data || [])).catch(() => {})
+  useEffect(() => { reload().finally(() => setLoading(false)) }, [])   // eslint-disable-line
+
+  const sumMarks = questions.reduce((s, q) => s + (Number(q.marks) || 0), 0)
+  const saveAll = async () => {
+    for (const q of questions) {
+      if (q.id) await aiApi.updateQuestion(q.id, { question_text:q.question_text, marks:q.marks,
+        options: Array.isArray(q.options)?q.options:null, correct_answer:q.correct_answer||null })
+    }
+  }
 
   const openPaper = async (p) => {
-    setSelected(p)
+    setSelected(p); setTarget(String(p.total_marks || 100))
     try {
       const res = await aiApi.getPaperQuestions(p.id)
       setQuestions((res.data || []).map(q => ({ ...q, options: safeBreakdown(q.options) })))
@@ -603,6 +626,13 @@ export function ViewPaperModal({ exam, onClose }) {
                   onClick={() => printPaper({ exam, paper: selected, questions, withAnswers: true })}>⬇ PDF with answer key</button>
               </div>
               <p className="text-xs text-gray-400">In the window that opens, choose <b>Save as PDF</b> as the printer. Edit any question below, then Save changes.</p>
+              <div style={{ display:'flex', alignItems:'center', gap:8, flexWrap:'wrap', border:'1px solid var(--c-border)', borderRadius:8, padding:'8px 10px' }}>
+                <span className="text-sm" style={{ fontWeight:600, color: Number(target) && sumMarks !== Number(target) ? '#b91c1c' : '#15803d' }}>Questions add up to {sumMarks} marks</span>
+                <span className="text-xs text-gray-400">Total wanted:</span>
+                <input type="number" className="input" style={{ width:72, fontSize:12, padding:'4px 8px' }} value={target} onChange={e => setTarget(e.target.value)} />
+                <button className="btn-ghost" style={{ fontSize:12 }} disabled={!questions.length || !Number(target) || sumMarks === Number(target)}
+                  onClick={() => { const f = fitMarks(questions.map(q => q.marks), target); setQuestions(qs => qs.map((q, i) => ({ ...q, marks: f[i] }))) }}>Adjust marks to {target || '…'}</button>
+              </div>
               <div style={{ display:'flex', flexDirection:'column', gap:8, maxHeight:340, overflowY:'auto' }}>
                 {questions.map((q, i) => (
                   <div key={q.id || i} style={{ border:'1px solid var(--c-border)', borderRadius:8, padding:10 }}>
@@ -633,17 +663,26 @@ export function ViewPaperModal({ exam, onClose }) {
                   </div>
                 ))}
               </div>
-              <button className="btn-primary" disabled={saving} onClick={async () => {
-                setSaving(true)
-                try {
-                  for (const q of questions) {
-                    if (q.id) await aiApi.updateQuestion(q.id, { question_text:q.question_text, marks:q.marks,
-                      options: Array.isArray(q.options)?q.options:null, correct_answer:q.correct_answer||null })
-                  }
-                  alert('Changes saved ✓')
-                } catch { alert('Could not save some changes.') }
-                finally { setSaving(false) }
-              }}>{saving ? 'Saving…' : 'Save changes'}</button>
+              <div style={{ display:'flex', gap:8, flexWrap:'wrap' }}>
+                <button className="btn-ghost" style={{ flex:1 }} disabled={saving} onClick={async () => {
+                  setSaving(true)
+                  try { await saveAll(); await reload(); alert('Changes saved ✓') } catch { alert('Could not save some changes.') }
+                  finally { setSaving(false) }
+                }}>{saving ? 'Saving…' : 'Save changes'}</button>
+                {selected.status !== 'Approved' && (
+                  <button className="btn-primary" style={{ flex:1 }} disabled={saving || !questions.length} onClick={async () => {
+                    if (Number(target) && sumMarks !== Number(target) && !confirm(`The questions add up to ${sumMarks} marks, not ${target}. Publish anyway?`)) return
+                    setSaving(true)
+                    try {
+                      await saveAll(); await aiApi.approvePaper(selected.id); await reload()
+                      setSelected(s => ({ ...s, status:'Approved', total_marks: sumMarks }))
+                      alert('Paper published ✓ — it can now be used for grading.')
+                    } catch { alert('Could not publish the paper. Please try again.') }
+                    finally { setSaving(false) }
+                  }}>✔ Approve & publish</button>
+                )}
+                {selected.status === 'Approved' && <span className="badge badge-green" style={{ alignSelf:'center' }}>Published</span>}
+              </div>
             </>
           )}
         </div>
