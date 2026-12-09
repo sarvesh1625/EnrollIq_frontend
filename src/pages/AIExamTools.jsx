@@ -75,26 +75,53 @@ export async function compressImage(file) {
 
 const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, ch => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[ch]))
 
-// Clean A4 question paper. withAnswers=true gives the teacher's copy with the answer key.
-export function buildPaperHtml({ exam, paper, questions, withAnswers }) {
+const IMG_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace(/\/api\/?$/, '')
+const imgUrl = (u) => !u ? u : (u.startsWith('http') ? u : `${IMG_BASE}${u}`)
+const fmtYmd = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || ''); return m ? `${m[3]}/${m[2]}/${m[1]}` : '' }
+
+// how many writing lines a question gets: MCQs get one "Answer" line, others by marks
+function answerLines(q) {
+  if (/mcq/i.test(String(q.question_type || ''))) return 0
+  const m = Number(q.marks) || 1
+  return m <= 1 ? 1 : m <= 2 ? 2 : m <= 4 ? 3 : m <= 6 ? 5 : m <= 8 ? 7 : 9
+}
+
+// Clean A4 question paper with the school's details at the top.
+// space=true leaves writing lines under each question so children answer on the paper; withAnswers=true is the teacher's answer key.
+export function buildPaperHtml({ exam, paper, questions, withAnswers, space = true }) {
   const total = questions.reduce((s, q) => s + Number(q.marks || 0), 0) || paper.total_marks || 0
+  const color = /^#[0-9a-f]{3,8}$/i.test(exam.school_brand_color || '') ? exam.school_brand_color : '#111'
   const title = `${exam.name || 'Exam'} — ${paper.subject_name || 'Question Paper'}`
   const qHtml = questions.map((q, i) => {
     const opts = Array.isArray(q.options) && q.options.length
       ? `<ol class="opts">${q.options.map(o => `<li>${escHtml(String(o).replace(/^\s*\(?[A-Da-d][\).:\-]\s*/, ''))}</li>`).join('')}</ol>` : ''
     const ans = withAnswers && q.correct_answer ? `<div class="ans"><b>Answer:</b> ${escHtml(q.correct_answer)}</div>` : ''
-    return `<div class="q"><div class="qrow"><span class="qn">${i + 1}.</span><span class="qt">${escHtml(q.question_text)}</span><span class="qm">[${escHtml(q.marks)}]</span></div>${opts}${ans}</div>`
+    let room = ''
+    if (space && !withAnswers) {
+      const n = answerLines(q)
+      room = n === 0 ? `<div class="pick">Answer: <span></span></div>` : `<div class="lines">${'<i></i>'.repeat(n)}</div>`
+    }
+    return `<div class="q"><div class="qrow"><span class="qn">${i + 1}.</span><span class="qt">${escHtml(q.question_text)}</span><span class="qm">[${escHtml(q.marks)}]</span></div>${opts}${ans}${room}</div>`
   }).join('')
+  const logo = exam.school_logo ? `<img class="logo" src="${escHtml(imgUrl(exam.school_logo))}" alt="">` : ''
+  const contact = [exam.school_address, exam.school_phone && 'Ph: ' + exam.school_phone, exam.school_email].filter(Boolean).join('  ·  ')
+  const klass = exam.class_name && exam.class_name !== 'All' ? exam.class_name : ''
   return `<!doctype html><html><head><meta charset="utf-8"><title>${escHtml(title + (withAnswers ? ' (Answer Key)' : ''))}</title>
 <style>
-  @page { size: A4; margin: 14mm; }
+  @page { size: A4; margin: 13mm; }
   * { box-sizing: border-box; }
-  body { font-family: 'Segoe UI', Arial, sans-serif; color: #111; font-size: 13px; line-height: 1.5; margin: 0; }
-  h1 { font-size: 20px; text-align: center; margin: 0 0 2px; }
-  .sub { text-align: center; color: #444; margin-bottom: 4px; }
+  body { font-family: 'Segoe UI', 'Noto Sans Telugu', Arial, sans-serif; color: #111; font-size: 13px; line-height: 1.5; margin: 0; }
+  .head { display: flex; align-items: center; gap: 14px; border-bottom: 2.5px solid ${color}; padding-bottom: 8px; }
+  .logo { height: 62px; max-width: 110px; object-fit: contain; }
+  .school { flex: 1; text-align: center; }
+  .school h1 { font-size: 22px; margin: 0; color: ${color}; letter-spacing: .3px; }
+  .school .addr { font-size: 11px; color: #444; margin-top: 2px; }
+  .spacer { width: 62px; }
+  .exam { text-align: center; margin: 8px 0 2px; font-size: 16px; font-weight: 700; }
+  .sub { text-align: center; color: #333; margin-bottom: 4px; }
   .tag { text-align: center; font-weight: 700; color: #b91c1c; margin: 2px 0 6px; letter-spacing: .5px; }
   .meta { display: flex; justify-content: space-between; border-top: 1.5px solid #111; border-bottom: 1.5px solid #111; padding: 6px 0; margin: 8px 0 10px; font-weight: 600; }
-  .stu { display: flex; gap: 24px; margin-bottom: 12px; }
+  .stu { display: flex; gap: 20px; margin-bottom: 14px; }
   .stu span { flex: 1; border-bottom: 1px solid #555; padding-bottom: 2px; color: #555; }
   .q { margin-bottom: 12px; break-inside: avoid; }
   .qrow { display: flex; gap: 8px; align-items: flex-start; }
@@ -104,12 +131,17 @@ export function buildPaperHtml({ exam, paper, questions, withAnswers }) {
   .opts { list-style: upper-alpha; margin: 4px 0 0 34px; padding-left: 16px; }
   .opts li { margin: 1px 0; }
   .ans { margin: 6px 0 0 30px; padding: 5px 8px; background: #ecfdf5; border-left: 3px solid #059669; white-space: pre-wrap; }
+  .lines { margin: 4px 0 0 30px; }
+  .lines i { display: block; height: 9mm; border-bottom: 1px solid #9ca3af; }
+  .pick { margin: 8px 0 0 30px; display: flex; align-items: flex-end; gap: 6px; color: #444; }
+  .pick span { display: inline-block; width: 90px; border-bottom: 1px solid #555; height: 16px; }
 </style></head><body>
-<h1>${escHtml(exam.name || 'Exam')}</h1>
-<div class="sub">${escHtml(paper.subject_name || '')}${exam.class_name && exam.class_name !== 'All' ? ' · ' + escHtml(exam.class_name) : ''}</div>
+<div class="head">${logo || '<div class="spacer"></div>'}<div class="school"><h1>${escHtml(exam.school_name || '')}</h1>${contact ? `<div class="addr">${escHtml(contact)}</div>` : ''}</div>${logo ? '<div class="spacer"></div>' : '<div class="spacer"></div>'}</div>
+<div class="exam">${escHtml(exam.name || 'Exam')}</div>
+<div class="sub">${escHtml(paper.subject_name || '')}${klass ? ' · ' + escHtml(klass) : ''}${exam.start_ymd ? ' · ' + escHtml(fmtYmd(exam.start_ymd)) : ''}</div>
 ${withAnswers ? '<div class="tag">ANSWER KEY — TEACHER COPY</div>' : ''}
 <div class="meta"><span>Maximum marks: ${escHtml(total)}</span><span>Time: ______________</span></div>
-${withAnswers ? '' : '<div class="stu"><span>Name:</span><span>Roll no:</span><span>Date:</span></div>'}
+${withAnswers ? '' : '<div class="stu"><span>Name:</span><span>Class / Section:</span><span>Roll no:</span><span>Date:</span></div>'}
 ${qHtml}
 </body></html>`
 }
@@ -121,10 +153,15 @@ export function printPaper(args) {
   document.body.appendChild(iframe)
   const doc = iframe.contentWindow.document
   doc.open(); doc.write(buildPaperHtml(args)); doc.close()
-  setTimeout(() => {
-    try { iframe.contentWindow.focus(); iframe.contentWindow.print() } catch {}
-    setTimeout(() => iframe.remove(), 60000)
-  }, 300)
+  // wait (at most 3 s) for the school logo so it is on the printed page
+  const imgs = Array.from(doc.images || [])
+  const loaded = Promise.all(imgs.map(im => im.complete ? null : new Promise(r => { im.onload = im.onerror = r })))
+  Promise.race([loaded, new Promise(r => setTimeout(r, 3000))]).then(() => {
+    setTimeout(() => {
+      try { iframe.contentWindow.focus(); iframe.contentWindow.print() } catch {}
+      setTimeout(() => iframe.remove(), 60000)
+    }, 200)
+  })
 }
 
 /* ─── 1. Generate question paper ─────────────────────────────── */
@@ -621,7 +658,9 @@ export function ViewPaperModal({ exam, onClose }) {
               </div>
               <div style={{ display:'flex', gap:8, flexWrap:'wrap' }}>
                 <button className="btn-ghost" style={{ fontSize:12 }} disabled={!questions.length}
-                  onClick={() => printPaper({ exam, paper: selected, questions, withAnswers: false })}>⬇ Download PDF</button>
+                  onClick={() => printPaper({ exam, paper: selected, questions, withAnswers: false, space: true })}>⬇ Paper with answer space</button>
+                <button className="btn-ghost" style={{ fontSize:12 }} disabled={!questions.length}
+                  onClick={() => printPaper({ exam, paper: selected, questions, withAnswers: false, space: false })}>⬇ Compact (no space)</button>
                 <button className="btn-ghost" style={{ fontSize:12 }} disabled={!questions.length}
                   onClick={() => printPaper({ exam, paper: selected, questions, withAnswers: true })}>⬇ PDF with answer key</button>
               </div>
