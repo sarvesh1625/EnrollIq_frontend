@@ -64,7 +64,7 @@ const NAV = [
   { to:'/settings',       icon:'⚙',  label:'Settings'      },
   { to:'/school-branding', icon:'🏫', label:'School Logo'   },
   { to:'/tracking', icon:'🛰️', label:'Live Tracking' },
-{ to:'/cameras',  icon:'📹', label:'Cameras' },
+// { to:'/cameras',  icon:'📹', label:'Cameras' },
 { to:'/academic', icon:'🎓', label:'Academic Year' },
 { to:'/audit-log', icon:'🧾', label:'Audit log' },
 { to:'/exam-duties', icon:'📋', label:'Exam duties' },
