@@ -7,7 +7,7 @@ import AssistantWidget from '../components/AssistantWidget'
 import { getLeadStats, getLeads } from '../api/leads'
 import { getAdmissionStats } from '../api/admissions'
 import { getFeeStats } from '../api/fees'
-import { getNotifications } from '../api/communication'
+import { getNotifications, markAllRead } from '../api/communication'
 import { useAuth } from '../context/AuthContext'
 
 const MOCK_STATS  = { today_leads:0, hot_leads:0, visits_booked:0, admissions:0, total_leads:0, conversion_rate:0 }
@@ -41,7 +41,7 @@ const STATUS_STYLE = {
   Lost:           { bg:'var(--c-red-lt)', c:'var(--c-red)' },
 }
 const NOTIF_ICON = {
-  lead_alert:       { bg:'#fff1ea', c:'#5d5cf5', s:'⚡' },
+  lead_alert:       { bg:'#fff1ea', c:'#d4521a', s:'⚡' },
   fee_reminder:     { bg:'var(--c-amber-lt)', c:'var(--c-amber)', s:'₹' },
   admission_update: { bg:'var(--c-green-lt)', c:'var(--c-green)', s:'✓' },
   system:           { bg:'#f3f4f6', c:'#6b7280', s:'ℹ' },
@@ -258,7 +258,7 @@ export default function Dashboard() {
                 Notifications
                 {unread > 0 && <span style={{ marginLeft:8, fontSize:11, fontWeight:700, color:'white', background:'var(--c-brand)', borderRadius:99, padding:'1px 7px' }}>{unread}</span>}
               </h2>
-              <button onClick={() => navigate('/communication')} style={{ fontSize:12, color:'var(--c-brand)', background:'none', border:'none', cursor:'pointer' }}>All →</button>
+              <button onClick={() => { setNotifs(p => p.map(n => ({ ...n, is_read:1 }))); markAllRead().catch(() => {}); navigate('/communication') }} style={{ fontSize:12, color:'var(--c-brand)', background:'none', border:'none', cursor:'pointer' }}>All →</button>
             </div>
             {notifs.length === 0 ? (
               <div className="empty-state" style={{ padding:'40px 24px' }}>

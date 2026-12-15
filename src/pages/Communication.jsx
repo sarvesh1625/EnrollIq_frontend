@@ -384,6 +384,13 @@ export default function Communication() {
     loadAll()
   }
 
+  // looking at the Notifications tab counts as seeing them: the badge clears and stays cleared after a refresh
+  useEffect(() => {
+    if (tab !== 'notifications' || loading || unreadCount === 0) return
+    const t = setTimeout(() => { markAllRead().then(() => setUnreadCount(0)).catch(() => {}) }, 1200)
+    return () => clearTimeout(t)
+  }, [tab, loading, unreadCount])
+
   const openNotification = n => { if (n.link) navigate(n.link) }
 
   const chips = [['All', 'All'], ['App', '📱 Parent app'], ['WhatsApp', '💬 WhatsApp'], ['SMS', '✉️ SMS'], ['Email', '📧 Email']]
