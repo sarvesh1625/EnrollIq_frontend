@@ -32,7 +32,7 @@ export default function BusDocumentsModal({ bus, onClose }) {
     try {
       const fd = new FormData()
       fd.append('file', file); fd.append('doc_type', form.doc_type); fd.append('doc_name', form.doc_name); fd.append('expiry_date', form.expiry_date)
-      await api.post(`/transport/buses/${bus.id}/documents`, fd)
+      await api.post(`/transport/buses/${bus.id}/documents`, fd, { headers: { 'Content-Type': 'multipart/form-data' } })
       setForm({ doc_type: '', doc_name: '', expiry_date: '' }); setFile(null); e.target.reset(); await load()
     } catch (err) { setError(err.response?.data?.message || 'Upload failed') }
     finally { setSaving(false) }
