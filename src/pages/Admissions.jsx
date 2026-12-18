@@ -302,7 +302,7 @@ export default function Admissions() {
     try {
       const [sRes, lRes] = await Promise.allSettled([
         api.get('/admissions/stats'),
-        api.get('/admissions', { params:{ status: statusFilter !== 'All' ? statusFilter : undefined } }),
+        api.get('/admissions', { params:{ status: statusFilter !== 'All' ? statusFilter : undefined, limit: 500 } }),
       ])
       if (sRes.status === 'fulfilled') setStats(sRes.value.data)
       if (lRes.status === 'fulfilled') setAdmissions(lRes.value.data.admissions || lRes.value.data || [])
@@ -458,17 +458,12 @@ export default function Admissions() {
                             className="text-xs bg-green-600 text-white px-3 py-1.5 rounded-lg hover:bg-green-700 font-semibold whitespace-nowrap">
                             ✓ Enroll as Student
                           </button>
-                        ) : (
-                          <button onClick={() => setEditItem(a)}
-                            className="text-xs text-brand-600 hover:underline font-medium">
-                            Edit
-                          </button>
-                        )}
+                        ) : null}
                         {!isConverted && (
                           <>
-                            <span className="text-gray-200">|</span>
+                            {isAdmitted && <span className="text-gray-200">|</span>}
                             <button onClick={() => setEditItem(a)}
-                              className="text-xs text-gray-400 hover:underline">
+                              className="text-xs text-brand-600 hover:underline font-medium">
                               Edit
                             </button>
                           </>

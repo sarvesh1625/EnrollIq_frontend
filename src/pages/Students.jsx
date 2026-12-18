@@ -4,7 +4,7 @@ import { getStudents, getStudentStats, createStudent, updateStudent, deleteStude
 import api from '../api/axios'
 import StudentExitModal from '../components/StudentExitModal'
 
-const GRADES   = ['Pre-KG','LKG','UKG','Grade 1','Grade 2','Grade 3','Grade 4','Grade 5','Grade 6','Grade 7','Grade 8','Grade 9','Grade 10']
+const GRADES   = ['Pre-LKG','Nursery','Pre-KG','LKG','UKG','Grade 1','Grade 2','Grade 3','Grade 4','Grade 5','Grade 6','Grade 7','Grade 8','Grade 9','Grade 10']
 const SECTIONS = ['A','B','C','D','E']
 
 // ── Student Detail Drawer ─────────────────────────────────────────────────────
@@ -23,13 +23,17 @@ function StudentDrawer({ student, onClose, onEdit, onDelete, onExit, onReactivat
       api.get(`/students/${student.id}`),
       api.get('/transport/attendance', { params:{ date: new Date().toISOString().slice(0,10) } }),
       api.get('/attendance/student/' + student.id, { params:{ month: new Date().toISOString().slice(0,7) } }),
-    ]).then(([studRes, transRes, attRes]) => {
+      api.get('/transport/enrolled'),
+    ]).then(([studRes, transRes, attRes, enrRes]) => {
+      const enrolled = enrRes.status === 'fulfilled' ? (enrRes.value.data || []).find(e => e.student_id === student.id) : null
       if (studRes.status === 'fulfilled') {
         setPayments(studRes.value.data.payments || [])
         // Check if student is in transport
         if (transRes.status === 'fulfilled') {
           const todayScans = (transRes.value.data.records || []).filter(r => r.student_id === student.id || r.student_name === student.name)
-          setTransport({ today_scans: todayScans })
+          setTransport({ today_scans: todayScans, enrolled })
+        } else if (enrolled) {
+          setTransport({ today_scans: [], enrolled })
         }
       }
       if (attRes.status === 'fulfilled') {
@@ -300,10 +304,11 @@ function StudentDrawer({ student, onClose, onEdit, onDelete, onExit, onReactivat
             <div className="flex flex-col gap-4">
               {loading ? (
                 <p className="text-center text-gray-400 py-8 text-sm">Loading transport info...</p>
-              ) : transport?.today_scans?.length > 0 ? (
+              ) : (transport?.enrolled || transport?.today_scans?.length > 0) ? (
                 <>
                   <div className="bg-green-50 border border-green-100 rounded-xl p-4">
                     <p className="text-sm font-semibold text-green-700 mb-1">✅ Enrolled in Transport</p>
+                    {transport.enrolled && <p className="text-xs text-green-600">Bus {transport.enrolled.bus_number || '—'}{transport.enrolled.route_name ? ` · ${transport.enrolled.route_name}` : ''}</p>}
                     <p className="text-xs text-green-600">{transport.today_scans.length} scan(s) today</p>
                   </div>
                   <div className="card !p-0 overflow-hidden">
@@ -401,6 +406,7 @@ function StudentModal({ initial, onClose, onSaved }) {
                 <label className="label">Class *</label>
                 <select className="input" value={form.class} onChange={set('class')} required>
                   <option value="">Select grade</option>
+                  {form.class && !GRADES.includes(form.class) && <option key={form.class}>{form.class}</option>}
                   {GRADES.map(g => <option key={g}>{g}</option>)}
                 </select>
               </div>
