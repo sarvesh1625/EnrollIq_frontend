@@ -84,6 +84,47 @@ function DocsChecklist({ value, onChange }) {
   )
 }
 
+// "Why is my enrolled student not in the Students list?" — reads the database through the server and offers a fix
+function CheckModal({ onClose, onFixed }) {
+  const [data, setData] = useState(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const load = async () => { try { setData((await api.get('/admissions/diagnose')).data) } catch (e) { setError(e.response?.data?.message || 'Could not run the check') } }
+  useEffect(() => { load() }, [])
+  const fix = async () => {
+    setBusy(true); setError('')
+    try { const r = await api.post('/admissions/repair-students'); setData(r.data); onFixed && onFixed(r.data) }
+    catch (e) { setError(e.response?.data?.message || 'Fix failed') } finally { setBusy(false) }
+  }
+  const needFix = (data?.items || []).some(i => i.fixable)
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-white rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-xl" onClick={e => e.stopPropagation()}>
+        <div className="p-5 border-b border-gray-100 flex justify-between items-center">
+          <div>
+            <h2 className="font-serif text-xl font-bold text-ink">Enrolled students check</h2>
+            <p className="text-xs text-gray-400 mt-0.5">Active academic year: {data ? (data.active_year || 'not set') : '…'}</p>
+          </div>
+          <button onClick={onClose} className="text-gray-400 hover:text-ink text-2xl leading-none">×</button>
+        </div>
+        <div className="p-5 flex flex-col gap-3">
+          {error && <div className="bg-red-50 text-red-600 text-sm px-4 py-3 rounded-xl">{error}</div>}
+          {!data && !error && <p className="text-sm text-gray-400 text-center py-6">Checking…</p>}
+          {data && data.items.length === 0 && <p className="text-sm text-gray-400 text-center py-6">No enrolled applications to check yet.</p>}
+          {data && data.items.map(i => (
+            <div key={i.admission_id} className={'rounded-xl border p-3 ' + (i.visible && !i.fixable ? 'border-green-100 bg-green-50' : 'border-amber-200 bg-amber-50')}>
+              <p className="text-sm font-semibold text-ink">{i.visible && !i.fixable ? '✓' : '⚠'} {i.name} <span className="text-xs font-normal text-gray-500">{i.class ? `· ${i.class}${i.section ? '-' + i.section : ''}` : ''} {i.roll_number ? `· ${i.roll_number}` : ''}</span></p>
+              <p className="text-xs text-gray-600 mt-1">{i.text}</p>
+            </div>
+          ))}
+          {needFix && <button onClick={fix} disabled={busy} className="btn-primary justify-center disabled:opacity-60">{busy ? 'Fixing…' : 'Fix now'}</button>}
+          <button onClick={onClose} className="btn-ghost">Close</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 // Edit only the documents of an existing application (also works after the student is enrolled)
 function DocsModal({ admission, onClose, onSaved }) {
   const { types } = useContext(DocCtx)
@@ -416,6 +457,7 @@ export default function Admissions() {
   const [editItem,   setEditItem]   = useState(null)
   const [convertItem,setConvertItem]= useState(null)
   const [docsItem,  setDocsItem]  = useState(null)
+  const [showCheck, setShowCheck] = useState(false)
   const [docTypes,  setDocTypes]  = useState(DEFAULT_DOCS)
   const [toast,      setToast]      = useState('')
 
@@ -473,7 +515,10 @@ export default function Admissions() {
             <h1 className="font-serif text-2xl lg:text-3xl font-bold text-ink">Admissions</h1>
             <p className="text-gray-400 text-sm mt-1">Manage applications · Convert to student when admitted</p>
           </div>
-          <button onClick={() => setShowAdd(true)} className="btn-primary">+ New Application</button>
+          <div className="flex items-center gap-2">
+            <button onClick={() => setShowCheck(true)} className="btn-ghost text-sm" title="Find out why an enrolled student is not in the Students list">🩺 Check enrolled students</button>
+            <button onClick={() => setShowAdd(true)} className="btn-primary">+ New Application</button>
+          </div>
         </div>
 
         {/* Stats */}
@@ -648,6 +693,7 @@ export default function Admissions() {
 
       {showAdd    && <AdmissionModal onClose={() => setShowAdd(false)} onSaved={() => { setShowAdd(false); load(); showToast('✅ Application created!') }} />}
       {editItem   && <AdmissionModal initial={editItem} onClose={() => setEditItem(null)} onSaved={() => { setEditItem(null); load(); showToast('✅ Application updated!') }} />}
+      {showCheck && <CheckModal onClose={() => setShowCheck(false)} onFixed={r => showToast(`✅ Fixed · ${r.enrolled_in_year} added to ${r.active_year}${r.unlinked ? `, ${r.unlinked} unlinked` : ''}`)} />}
       {docsItem && <DocsModal admission={docsItem} onClose={() => setDocsItem(null)} onSaved={() => { setDocsItem(null); load(); showToast('✅ Documents updated') }} />}
       {convertItem && (
         <ConvertModal
