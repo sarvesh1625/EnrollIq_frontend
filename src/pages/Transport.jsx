@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react'
 import Layout from '../components/Layout'
 import api from '../api/axios'
 import StudentQRCard from '../components/StudentQRCard'
+import RouteStopsModal from '../components/RouteStopsModal'
+import BusDocumentsModal from '../components/BusDocumentsModal'
 
 const tApi = {
   getBuses:    ()  => api.get('/transport/buses'),
@@ -486,6 +488,8 @@ export default function Transport() {
   const [editBus,       setEditBus]       = useState(null)
   const [editDriver,    setEditDriver]    = useState(null)
   const [editRoute,     setEditRoute]     = useState(null)
+  const [stopsRoute,    setStopsRoute]    = useState(null)
+  const [docsBus,       setDocsBus]       = useState(null)
 
   const [enrolledStudents, setEnrolledStudents] = useState([])
   const [qrStudent, setQrStudent] = useState(null)
@@ -681,7 +685,7 @@ export default function Transport() {
                       <span className={'text-xs font-medium px-2 py-0.5 rounded-full ' + (STATUS_STYLE[bus.status] || 'bg-gray-100 text-gray-500')}>
                         {bus.status}
                       </span>
-                    <button onClick={() => setEditBus(bus)} className="text-xs text-brand-600 hover:underline font-medium">Edit</button></div>
+                    <div className="flex gap-3"><button onClick={() => setDocsBus(bus)} className="text-xs text-brand-600 hover:underline font-medium">📄 Documents</button><button onClick={() => setEditBus(bus)} className="text-xs text-brand-600 hover:underline font-medium">Edit</button></div></div>
                   </div>
                 ))}
               </div>
@@ -758,7 +762,7 @@ export default function Transport() {
                 <table className="w-full text-sm" style={{ minWidth: 720 }}>
                   <thead className="border-b border-gray-100 bg-paper">
                     <tr>
-                      {['Route','Bus','Driver','Start time','Students','Type','Status',''].map(h => (
+                      {['Route','Bus','Driver','Start time','Stops','Students','Type','Status',''].map(h => (
                         <th key={h} className="text-left text-xs text-gray-400 font-medium px-5 py-3">{h}</th>
                       ))}
                     </tr>
@@ -770,6 +774,7 @@ export default function Transport() {
                         <td className="px-5 py-3 text-xs text-gray-500">{r.bus_number || '—'}</td>
                         <td className="px-5 py-3 text-xs text-gray-500">{r.driver_name || '—'}</td>
                         <td className="px-5 py-3 text-xs text-gray-400">{r.start_time?.slice(0,5) || '—'}</td>
+                        <td className="px-5 py-3 text-xs"><button onClick={() => setStopsRoute(r)} className={'font-medium hover:underline ' + (r.stop_count ? 'text-brand-600' : 'text-red-500')}>{r.stop_count ? `${r.stop_count} · Manage` : '+ Add stops'}</button></td>
                         <td className="px-5 py-3 text-xs text-gray-500">{r.student_count || 0}</td>
                         <td className="px-5 py-3 text-xs text-gray-400">{r.route_type}</td>
                         <td className="px-5 py-3">
@@ -947,6 +952,8 @@ export default function Transport() {
       {editRoute     && <AddRouteModal  initial={editRoute} buses={buses} drivers={drivers} onClose={() => setEditRoute(null)} onSaved={m => { setEditRoute(null); handleSaved(m) }} />}
       {showEnroll    && <EnrollStudentModal buses={buses} students={students} onClose={() => setShowEnroll(false)} onSaved={m => { showToast(m); loadAll() }} />}
       {showScan      && <ScanModal buses={buses} onClose={() => setShowScan(false)} onScanned={loadAttendance} />}
+      {stopsRoute && <RouteStopsModal route={stopsRoute} onClose={() => { setStopsRoute(null); loadAll(); loadEnrolled() }} onToast={showToast} />}
+      {docsBus && <BusDocumentsModal bus={docsBus} onClose={() => setDocsBus(null)} />}
       {qrStudent && <StudentQRCard student={qrStudent} onClose={() => setQrStudent(null)} />}
     </Layout>
   )
