@@ -5,6 +5,52 @@ import api from '../api/axios'
 
 const GRADES   = ['Pre-LKG','Nursery','LKG','UKG','Pre-KG','Grade 1','Grade 2','Grade 3','Grade 4','Grade 5','Grade 6','Grade 7','Grade 8','Grade 9','Grade 10']
 const SECTIONS = ['A','B','C','D']
+// Documents to collect. `req` ones must all be received for "Documents complete".
+const DOCS = [
+  { key:'birth_certificate',   label:'Birth certificate',                req:true  },
+  { key:'student_aadhaar',     label:'Student Aadhaar card',             req:true  },
+  { key:'parent_id',           label:'Parent / guardian ID proof',       req:true  },
+  { key:'photos',              label:'Passport-size photos',             req:true  },
+  { key:'address_proof',       label:'Address proof',                    req:true  },
+  { key:'transfer_certificate',label:'Transfer certificate (if from another school)', req:false },
+  { key:'marks_card',          label:'Previous class marks card',        req:false },
+  { key:'immunization',        label:'Immunization / health record',     req:false },
+  { key:'category_cert',       label:'Caste / category certificate',     req:false },
+]
+const REQ_KEYS = DOCS.filter(d => d.req).map(d => d.key)
+// ticked documents of an admission (older rows only had "docs_complete")
+function docsOf(a) {
+  try { const v = JSON.parse(a?.docs_checklist || 'null'); if (Array.isArray(v)) return v } catch {}
+  return a?.docs_complete ? [...REQ_KEYS] : []
+}
+const reqDone = list => REQ_KEYS.filter(k => list.includes(k)).length
+
+function DocsChecklist({ value, onChange }) {
+  const toggle = k => onChange(value.includes(k) ? value.filter(x => x !== k) : [...value, k])
+  const done = reqDone(value)
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-2">
+        <span className={'text-xs font-semibold ' + (done === REQ_KEYS.length ? 'text-green-700' : 'text-amber-700')}>
+          {done === REQ_KEYS.length ? '✓ All required documents received' : `${done} of ${REQ_KEYS.length} required documents received`}
+        </span>
+        <button type="button" onClick={() => onChange(value.length === DOCS.length ? [] : DOCS.map(d => d.key))} className="text-xs text-brand-600 hover:underline">
+          {value.length === DOCS.length ? 'Clear all' : 'Tick all'}
+        </button>
+      </div>
+      <div className="flex flex-col gap-1.5 border border-gray-100 rounded-xl p-3">
+        {DOCS.map(d => (
+          <label key={d.key} className="flex items-center gap-2 cursor-pointer text-sm text-gray-700">
+            <input type="checkbox" checked={value.includes(d.key)} onChange={() => toggle(d.key)} className="w-4 h-4 accent-ink" />
+            <span>{d.label}</span>
+            {!d.req && <span className="text-xs text-gray-400">(optional)</span>}
+          </label>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 const STATUSES = ['New','Under Review','Interview Scheduled','Admitted','Rejected']
 
 const STATUS_STYLE = {
@@ -28,6 +74,7 @@ function ConvertModal({ admission, onClose, onConverted }) {
     dob:          admission.date_of_birth?.slice(0,10) || '',
     parent_email: '',
   })
+  const [docs, setDocs] = useState(docsOf(admission))
   const [loading,  setLoading]  = useState(false)
   const [error,    setError]    = useState('')
   const [success,  setSuccess]  = useState(null)
@@ -35,13 +82,15 @@ function ConvertModal({ admission, onClose, onConverted }) {
 
   const handleConvert = async () => {
     // confirm before creating the student record, to avoid accidental double-enrollment
+    const missing = DOCS.filter(d => d.req && !docs.includes(d.key)).map(d => d.label)
     const ok = window.confirm(
-      `Enroll ${admission.student_name} as a student?\n\nThis creates a permanent student record. Do this only once per admission.`
+      `Enroll ${admission.student_name} as a student?\n\nThis creates a permanent student record. Do this only once per admission.` +
+      (missing.length ? `\n\nDocuments still pending:\n- ${missing.join('\n- ')}` : '')
     )
     if (!ok) return
     setLoading(true); setError('')
     try {
-      const res = await api.post(`/admissions/${admission.id}/convert-to-student`, form)
+      const res = await api.post(`/admissions/${admission.id}/convert-to-student`, { ...form, docs_checklist: docs })
       setSuccess(res.data)
     } catch (err) {
       setError(err.response?.data?.message || 'Conversion failed')
@@ -144,14 +193,19 @@ function ConvertModal({ admission, onClose, onConverted }) {
                     onChange={set('parent_email')} placeholder="parent@email.com" />
                 </div>
 
+                <div>
+                  <p className="text-xs font-bold text-gray-400 uppercase tracking-wide mb-2">Documents checklist</p>
+                  <DocsChecklist value={docs} onChange={setDocs} />
+                </div>
+
                 <div className="bg-blue-50 rounded-xl p-3 text-xs text-blue-700">
-                  📋 This will: create a student record, set admission status to "Admitted", and auto-generate a roll number if not provided.
+                  📋 One step: saves the documents ticked above, creates the student record, sets the admission to "Admitted" and auto-generates a roll number if not provided.
                 </div>
 
                 <div className="flex gap-3 pt-1">
                   <button onClick={handleConvert} disabled={loading || !form.class}
                     className="btn-primary flex-1 justify-center disabled:opacity-60">
-                    {loading ? 'Creating student...' : '✓ Convert to Student'}
+                    {loading ? 'Creating student...' : reqDone(docs) < REQ_KEYS.length ? '✓ Register as Student (documents pending)' : '✓ Register as Student'}
                   </button>
                   <button onClick={onClose} className="btn-ghost">Cancel</button>
                 </div>
@@ -176,8 +230,8 @@ function AdmissionModal({ initial, onClose, onSaved }) {
     address:       initial?.address       || '',
     notes:         initial?.notes         || '',
     status:        initial?.status        || 'New',
-    docs_complete: initial?.docs_complete || false,
   })
+  const [docs, setDocs] = useState(docsOf(initial))
   const [saving, setSaving] = useState(false)
   const [error,  setError]  = useState('')
   const set = f => e => setForm(p => ({ ...p, [f]: e.target.value }))
@@ -185,8 +239,9 @@ function AdmissionModal({ initial, onClose, onSaved }) {
   const handleSubmit = async e => {
     e.preventDefault(); setSaving(true); setError('')
     try {
-      if (initial?.id) await api.put(`/admissions/${initial.id}`, form)
-      else             await api.post('/admissions', form)
+      const body = { ...form, docs_checklist: docs }
+      if (initial?.id) await api.put(`/admissions/${initial.id}`, body)
+      else             await api.post('/admissions', body)
       onSaved()
     } catch (err) { setError(err.response?.data?.message || 'Failed to save') }
     finally { setSaving(false) }
@@ -253,15 +308,12 @@ function AdmissionModal({ initial, onClose, onSaved }) {
                   {STATUSES.map(s => <option key={s}>{s}</option>)}
                 </select>
               </div>
-              <div className="flex items-end pb-1">
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input type="checkbox" checked={form.docs_complete}
-                    onChange={e => setForm(p => ({ ...p, docs_complete: e.target.checked }))}
-                    className="w-4 h-4 accent-ink" />
-                  <span className="text-sm text-gray-600">Documents complete</span>
-                </label>
-              </div>
             </div>
+          </div>
+
+          <div>
+            <p className="text-xs font-bold text-gray-400 uppercase tracking-wide mb-3">Documents checklist</p>
+            <DocsChecklist value={docs} onChange={setDocs} />
           </div>
 
           <div>
@@ -428,10 +480,10 @@ export default function Admissions() {
                     </td>
                     {/* Docs */}
                     <td className="px-5 py-3">
-                      <span className={'text-xs font-medium px-2 py-0.5 rounded-full ' +
-                        (a.docs_complete ? 'bg-green-50 text-green-700' : 'bg-amber-50 text-amber-700')}>
-                        {a.docs_complete ? '✓ Complete' : '⏳ Pending'}
-                      </span>
+                      {(() => { const n = reqDone(docsOf(a)); const ok = n === REQ_KEYS.length; return (
+                        <span className={'text-xs font-medium px-2 py-0.5 rounded-full ' + (ok ? 'bg-green-50 text-green-700' : 'bg-amber-50 text-amber-700')}>
+                          {ok ? '✓ Complete' : `⏳ ${n}/${REQ_KEYS.length}`}
+                        </span>) })()}
                     </td>
                     {/* Date */}
                     <td className="px-5 py-3 text-xs text-gray-400">{fmtDate(a.created_at)}</td>
@@ -453,15 +505,15 @@ export default function Admissions() {
                             className="text-xs text-green-600 hover:underline font-medium whitespace-nowrap">
                             View student →
                           </button>
-                        ) : isAdmitted ? (
+                        ) : a.status !== 'Rejected' ? (
                           <button onClick={() => setConvertItem(a)}
                             className="text-xs bg-green-600 text-white px-3 py-1.5 rounded-lg hover:bg-green-700 font-semibold whitespace-nowrap">
-                            ✓ Enroll as Student
+                            ✓ Documents &amp; Enroll
                           </button>
                         ) : null}
                         {!isConverted && (
                           <>
-                            {isAdmitted && <span className="text-gray-200">|</span>}
+                            {a.status !== 'Rejected' && <span className="text-gray-200">|</span>}
                             <button onClick={() => setEditItem(a)}
                               className="text-xs text-brand-600 hover:underline font-medium">
                               Edit
